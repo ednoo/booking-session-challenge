@@ -64,6 +64,11 @@ openspec/        specs and change proposals (the plan, the decisions, the reject
 - One Postgres schema with module-prefixed tables and no cross-module foreign keys, so a module
   (Enrollment moves to another system next year) can be lifted out.
 - The API allows cross-origin calls from the web app's published port only.
+- Login is a current-user picker: `GET /users` is public and `POST /login { userId }` returns a
+  signed bearer token (HMAC-SHA256, 8 hour expiry, no revocation). No passwords, so anyone can act
+  as anyone; the token only stops edits. Set a real `AUTH_SECRET` outside local development.
+- One role per user (`student`, `coach`, `enrollment`, `admin`). `admin` passes wherever
+  `enrollment` is allowed; no other role implies another. Routes opt in with `@Roles(...)`.
 
 ## AI tools used
 
