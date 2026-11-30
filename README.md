@@ -69,6 +69,12 @@ openspec/        specs and change proposals (the plan, the decisions, the reject
   as anyone; the token only stops edits. Set a real `AUTH_SECRET` outside local development.
 - One role per user (`student`, `coach`, `enrollment`, `admin`). `admin` passes wherever
   `enrollment` is allowed; no other role implies another. Routes opt in with `@Roles(...)`.
+- Enrollment owns its own student table (`enrollment_students`, no foreign key to identity) and
+  everything else reads it through `EnrollmentPort`; lint blocks imports of its other files. A
+  student with no row is not enrolled, which reads as `null`, never `active`, so they cannot book.
+  Only seeded demo students are enrolled; registration is out of scope.
+- Suspending or reactivating only changes the status row for now. It does not yet cancel sessions or
+  free slots; that arrives with the outbox change.
 
 ## AI tools used
 
