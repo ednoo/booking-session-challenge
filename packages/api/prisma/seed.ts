@@ -60,6 +60,18 @@ export async function seedUsers(prisma: PrismaClient): Promise<void> {
   }
 }
 
+/** Enrolls every demo student as active; reseeding restores a suspended one. */
+export async function seedEnrollment(prisma: PrismaClient): Promise<void> {
+  for (const user of seedData) {
+    if (user.role !== "student") continue;
+    await prisma.enrollmentStudent.upsert({
+      where: { studentId: user.id },
+      update: { status: "active" },
+      create: { studentId: user.id, status: "active" },
+    });
+  }
+}
+
 if (import.meta.main) {
   // Same rule as prisma.config.ts: the file for NODE_ENV is optional, the shell wins.
   try {
@@ -72,7 +84,9 @@ if (import.meta.main) {
   const prisma = createPrismaClient();
   try {
     await seedUsers(prisma);
-    console.log(`Seeded ${seedData.length} users`);
+    await seedEnrollment(prisma);
+    const students = seedData.filter((user) => user.role === "student").length;
+    console.log(`Seeded ${seedData.length} users, ${students} enrollments`);
   } finally {
     await prisma.$disconnect();
   }

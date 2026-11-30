@@ -20,3 +20,13 @@ model IdentityUser {
 
   @@map("identity_users")
 }
+
+// Enrollment module. Owns student access status; no foreign key to identity_users (modules share no
+// foreign keys, and the enrollment system moves out). Status CHECK is added in the migration.
+model EnrollmentStudent {
+  studentId String   @id @map("student_id") @db.Uuid
+  status    String
+  updatedAt DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@map("enrollment_students")
+}
