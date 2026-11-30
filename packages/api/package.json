@@ -6,7 +6,8 @@
   "scripts": {
     "build": "nest build",
     "start:dev": "nest start --watch",
-    "db:generate": "prisma generate"
+    "db:generate": "prisma generate",
+    "db:seed": "pnpm db:generate && node prisma/seed.ts"
   },
   "devDependencies": {
     "@nestjs/cli": "12.0.15",
