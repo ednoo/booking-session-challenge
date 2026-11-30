@@ -1,0 +1,8 @@
+packages:
+  - packages/*
+
+# pnpm 12 blocks dependency build scripts by default; allow only what we need.
+allowBuilds:
+  "@prisma/engines": true
+  esbuild: true
+  prisma: true
