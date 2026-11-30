@@ -1,0 +1,18 @@
+# Dependencies / build
+node_modules/
+dist/
+coverage/
+*.tsbuildinfo
+.env
+.DS_Store
+
+# Local process notes (not part of the deliverable)
+_solutions/
+CHALLENGE.md
+HANDOFF.md
+PLAN.md
+ChallengeU_TakeHome_*.pdf
+.claude/
+.agents/
+openspec/
+packages/api/src/generated/

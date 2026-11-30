@@ -1,0 +1,93 @@
+# Host ports are bound to 127.0.0.1 only. Chosen to avoid clashes with other projects on this machine.
+# Credentials are local-development only.
+
+x-node: &node
+  image: challenge-node
+  build: .
+  working_dir: /app
+  volumes:
+    - .:/app
+    # Named volumes keep container-built node_modules apart from the host checkout.
+    - node_modules_root:/app/node_modules
+    - node_modules_api:/app/packages/api/node_modules
+    - node_modules_web:/app/packages/web/node_modules
+    - node_modules_shared:/app/packages/shared/node_modules
+  depends_on:
+    db:
+      condition: service_healthy
+    redis:
+      condition: service_healthy
+  # Idle until the skeletons land (tasks 4.1, 4.2); commands run via `docker compose exec`.
+  command: tail -f /dev/null
+  # Reap child processes and forward SIGTERM so `down` is quick.
+  init: true
+
+services:
+  db:
+    image: postgres:18.7
+    environment:
+      POSTGRES_USER: challenge
+      POSTGRES_PASSWORD: challenge
+      POSTGRES_DB: challenge_dev
+    ports:
+      - "127.0.0.1:5433:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U challenge -d challenge_dev"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  redis:
+    image: redis:8.12.0
+    ports:
+      - "127.0.0.1:6380:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  api:
+    <<: *node
+    # Installs dependencies first (a no-op once installed), then runs NestJS in watch mode.
+    command: sh -c "pnpm install --frozen-lockfile && pnpm --filter @challenge/api db:generate && exec pnpm --filter @challenge/api start:dev"
+    environment:
+      NODE_ENV: development
+      # Origins the browser loads the web app from (CORS allow-list).
+      WEB_ORIGIN: http://127.0.0.1:5174,http://localhost:5174
+    ports:
+      - "127.0.0.1:3100:3000"
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:3000/health').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"
+      interval: 5s
+      timeout: 3s
+      retries: 12
+      start_period: 60s
+
+  web:
+    <<: *node
+    # Waits for `api` so only one service installs dependencies into the shared volumes.
+    # If this never starts, check `docker compose logs api` first (a compile error keeps api unhealthy).
+    depends_on:
+      api:
+        condition: service_healthy
+    command: pnpm --filter @challenge/web dev
+    environment:
+      NODE_ENV: development
+      # The browser, not the container, calls the API, so this is the host-published URL.
+      VITE_API_URL: http://127.0.0.1:3100
+    ports:
+      - "127.0.0.1:5174:5173"
+
+volumes:
+  pgdata:
+  node_modules_root:
+  node_modules_api:
+  node_modules_web:
+  node_modules_shared:
