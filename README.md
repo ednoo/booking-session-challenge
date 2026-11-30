@@ -1,0 +1,70 @@
+# Coaching Session Booking
+
+Take-home: coaches publish availability, students book and cancel sessions, the enrollment team
+suspends and reactivates students, in-app notifications. TypeScript (strict) on API and web.
+
+Status: foundation only (workspace, services, quality gates). Business features land slice by
+slice; see `openspec/changes/`.
+
+## Run, test, check
+
+Everything runs in Docker Compose. Node and pnpm are not needed on the host, only Docker.
+
+| What                | Command                                                    |
+| ------------------- | ---------------------------------------------------------- |
+| Start the stack     | `docker compose up -d` (first start installs dependencies) |
+| Run the tests       | `docker compose exec api pnpm test`                        |
+| Run every gate      | `./scripts/check.sh`                                       |
+| Stop the stack      | `docker compose down`                                      |
+| Wipe all local data | `docker compose down -v`                                   |
+
+`pnpm check` (what `check.sh` runs) is: `tsc --strict` with `noUncheckedIndexedAccess`, ESLint
+(including `no-floating-promises`), Prettier, then the tests.
+
+## Services and ports
+
+All published on `127.0.0.1` only. Ports avoid common clashes (3000, 5432, 6379).
+
+| Service | What                   | Host address          |
+| ------- | ---------------------- | --------------------- |
+| `web`   | Vite + React           | http://127.0.0.1:5174 |
+| `api`   | NestJS (`/health`)     | http://127.0.0.1:3100 |
+| `db`    | Postgres 18            | `127.0.0.1:5433`      |
+| `redis` | Redis 8 (not used yet) | `127.0.0.1:6380`      |
+
+## Environments
+
+`NODE_ENV` selects `development` or `test`, each with its own `.env.<name>` file.
+
+|             | Postgres database | Redis database |
+| ----------- | ----------------- | -------------- |
+| development | `challenge_dev`   | `/0`           |
+| test        | `challenge_test`  | `/1`           |
+
+`pnpm test` creates and migrates `challenge_test` first. The test run refuses to start unless
+`DATABASE_URL` names a database ending in `_test` and `REDIS_URL` selects `/1`, so a test can never
+touch development data.
+
+## Layout
+
+```
+packages/api     NestJS API, Prisma schema, test-environment guard
+packages/web     Vite + React app
+packages/shared  zod contracts used by both
+openspec/        specs and change proposals (the plan, the decisions, the rejected options)
+```
+
+## Assumptions and decisions so far
+
+- Node 26 LTS. Prisma 7.10.1 and NestJS 12 were smoke-tested on it. Prisma's installer warns that
+  it lists Node 20.19, 22.12 and 24 as supported and not 26; it works, and the fallback is `node:24`.
+- TypeScript is pinned to 6.0.3: typescript-eslint does not support 7 yet.
+- `.env.development` and `.env.test` are committed on purpose. They hold local-only credentials for
+  the Compose database, nothing else.
+- One Postgres schema with module-prefixed tables and no cross-module foreign keys, so a module
+  (Enrollment moves to another system next year) can be lifted out.
+- The API allows cross-origin calls from the web app's published port only.
+
+## AI tools used
+
+To be completed before submission: which tools, for what, and what was corrected or rejected.
