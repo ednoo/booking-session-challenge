@@ -6,6 +6,8 @@ import { PrismaClient } from "../prisma.ts";
 import type { NotificationChannel, NotificationMessage } from "./channel.ts";
 import { InAppChannel } from "./in-app.channel.ts";
 
+/** The inbox shows the latest messages only; paging is a next step. */
+const INBOX_LIMIT = 100;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 interface SessionEventPayload {
@@ -64,6 +66,7 @@ export class NotificationsService implements OnModuleInit {
     const rows = await this.prisma.notificationsMessage.findMany({
       where: { recipientId: userId },
       orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+      take: INBOX_LIMIT,
     });
     return rows.map(toNotification);
   }

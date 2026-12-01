@@ -154,3 +154,15 @@ test("Booking and suspension at the same moment", async () => {
   });
   expect(upcoming).toBe(0);
 });
+
+test("A student reactivated before delivery keeps their sessions", async () => {
+  const student = await h.student();
+  const { session } = await booked(student, "2026-12-05T15:00:00Z");
+  await suspend(student.id);
+  await h.api("POST", `/enrollment/students/${student.id}/reactivate`, await staff());
+
+  await h.relay.drain();
+
+  expect(await statusOf(session.id)).toBe("booked");
+  expect(await events("SessionCancelled")).toEqual([]);
+});

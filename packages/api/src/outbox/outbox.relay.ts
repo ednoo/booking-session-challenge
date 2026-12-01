@@ -51,8 +51,10 @@ export class OutboxRelay implements OnApplicationBootstrap, OnModuleDestroy {
 
   /** Delivers every unprocessed event, then returns. Runs never overlap inside one process. */
   drain(): Promise<void> {
-    this.running = this.running.then(() => this.drainAll());
-    return this.running;
+    // A failed run rejects to its caller only; the chain carries on so the next run still happens.
+    const run = this.running.then(() => this.drainAll());
+    this.running = run.catch(() => undefined);
+    return run;
   }
 
   private async drainAll(): Promise<void> {
