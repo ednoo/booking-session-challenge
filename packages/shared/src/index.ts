@@ -6,3 +6,15 @@ export {
   type EnrollmentStatus,
   type StudentEnrollment,
 } from "./enrollment.ts";
+export {
+  blockSchema,
+  bookRequestSchema,
+  publishBlockRequestSchema,
+  sessionSchema,
+  sessionStatusSchema,
+  slotSchema,
+  type Block,
+  type PublishBlockRequest,
+  type Session,
+  type Slot,
+} from "./scheduling.ts";

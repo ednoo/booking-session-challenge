@@ -30,3 +30,35 @@ model EnrollmentStudent {
 
   @@map("enrollment_students")
 }
+
+// Scheduling module. Exclusion constraints, the partial unique index and CHECKs are added in the
+// migration (Prisma cannot model them). coach_id and student_id have no foreign key (other modules).
+model SchedulingBlock {
+  id        String   @id @default(uuid()) @db.Uuid
+  coachId   String   @map("coach_id") @db.Uuid
+  startsAt  DateTime @map("starts_at") @db.Timestamptz(6)
+  endsAt    DateTime @map("ends_at") @db.Timestamptz(6)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  sessions SchedulingSession[]
+
+  @@map("scheduling_blocks")
+}
+
+model SchedulingSession {
+  id          String    @id @default(uuid()) @db.Uuid
+  blockId     String    @map("block_id") @db.Uuid
+  coachId     String    @map("coach_id") @db.Uuid
+  studentId   String    @map("student_id") @db.Uuid
+  startsAt    DateTime  @map("starts_at") @db.Timestamptz(6)
+  endsAt      DateTime  @map("ends_at") @db.Timestamptz(6)
+  status      String
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  cancelledAt DateTime? @map("cancelled_at") @db.Timestamptz(6)
+
+  block SchedulingBlock @relation(fields: [blockId], references: [id], onDelete: Restrict)
+
+  @@index([studentId])
+
+  @@map("scheduling_sessions")
+}

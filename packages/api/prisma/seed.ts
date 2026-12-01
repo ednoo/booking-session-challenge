@@ -1,4 +1,6 @@
+import { createHash } from "node:crypto";
 import type { User } from "@challenge/shared";
+import { localToInstant } from "../src/scheduling/time-zone.ts";
 import { createPrismaClient, type PrismaClient } from "../src/prisma.ts";
 
 // Fixed ids keep docs, screenshots and manual runs valid across reseeds.
@@ -72,6 +74,43 @@ export async function seedEnrollment(prisma: PrismaClient): Promise<void> {
   }
 }
 
+/** Same coach and start always give the same id, so reseeding never doubles a block. */
+function blockId(coachId: string, startsAt: Date): string {
+  const hex = createHash("sha1").update(`${coachId}|${startsAt.toISOString()}`).digest("hex");
+  const variant = ((parseInt(hex.slice(16, 18), 16) & 0x3f) | 0x80).toString(16);
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-5${hex.slice(13, 16)}-${variant}${hex.slice(18, 20)}-${hex.slice(20, 32)}`;
+}
+
+/**
+ * Open 60 minute blocks for every coach, weekdays 09:00 to 12:00 in the coach's zone, for the 14
+ * days after `now`. Idempotent: ids come from coach and start, and existing rows are skipped.
+ */
+export async function seedBlocks(prisma: PrismaClient, now: Date = new Date()): Promise<void> {
+  const today = Temporal.Instant.fromEpochMilliseconds(now.getTime())
+    .toZonedDateTimeISO("UTC")
+    .toPlainDate();
+  const data = [];
+  for (const coach of seedData.filter((user) => user.role === "coach")) {
+    for (let offset = 1; offset <= 14; offset++) {
+      const day = today.add({ days: offset });
+      if (day.dayOfWeek > 5) continue;
+      for (const hour of [9, 10, 11]) {
+        const startsAt = localToInstant(
+          `${day.toString()}T${String(hour).padStart(2, "0")}:00`,
+          coach.timeZone,
+        );
+        data.push({
+          id: blockId(coach.id, startsAt),
+          coachId: coach.id,
+          startsAt,
+          endsAt: new Date(startsAt.getTime() + 60 * 60_000),
+        });
+      }
+    }
+  }
+  await prisma.schedulingBlock.createMany({ data, skipDuplicates: true });
+}
+
 if (import.meta.main) {
   // Same rule as prisma.config.ts: the file for NODE_ENV is optional, the shell wins.
   try {
@@ -85,6 +124,7 @@ if (import.meta.main) {
   try {
     await seedUsers(prisma);
     await seedEnrollment(prisma);
+    await seedBlocks(prisma);
     const students = seedData.filter((user) => user.role === "student").length;
     console.log(`Seeded ${seedData.length} users, ${students} enrollments`);
   } finally {
