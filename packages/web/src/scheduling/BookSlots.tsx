@@ -1,18 +1,25 @@
+import type { Slot } from "@challenge/shared";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { useSession } from "../auth/session.tsx";
 import { addDays, formatInstant, mondayOf, todayIn } from "../time.ts";
+import { ApiError } from "../api.ts";
 import { messageFor } from "./messages.ts";
 
 const SLOTS_REFRESH_MS = 10_000;
 
-/** A coach's open slots for one week in the viewer's zone, with a Book button on each. */
+/**
+ * A coach's open slots for one week in the viewer's zone. Book holds the slot for the student, then
+ * asks to confirm; Confirm books it, Back releases the hold.
+ */
 export function BookSlots({ canBook }: { canBook: boolean }) {
   const { api, user } = useSession();
   const queryClient = useQueryClient();
   const thisWeek = mondayOf(todayIn(user.timeZone));
   const [week, setWeek] = useState(thisWeek);
   const [picked, setPicked] = useState<string | null>(null);
+  const [confirming, setConfirming] = useState<Slot | null>(null);
+  const [failure, setFailure] = useState<unknown>(null);
 
   const users = useQuery({ queryKey: ["users"], queryFn: api.users });
   const coaches = users.data?.filter((candidate) => candidate.role === "coach") ?? [];
@@ -26,14 +33,46 @@ export function BookSlots({ canBook }: { canBook: boolean }) {
     refetchInterval: SLOTS_REFRESH_MS,
   });
 
+  const refresh = () =>
+    Promise.all([
+      queryClient.invalidateQueries({ queryKey: ["slots"] }),
+      queryClient.invalidateQueries({ queryKey: ["sessions"] }),
+    ]);
+
+  // Holds are a courtesy: when Redis is down the API says HoldsUnavailable and booking still works.
+  const hold = useMutation({
+    mutationFn: async (slot: Slot) => {
+      try {
+        await api.hold(slot.blockId);
+      } catch (error) {
+        if (!(error instanceof ApiError && error.code === "HoldsUnavailable")) throw error;
+      }
+      return slot;
+    },
+    onMutate: () => setFailure(null),
+    onSuccess: setConfirming,
+    onError: (error) => {
+      setFailure(error);
+      return refresh();
+    },
+  });
+
+  const release = useMutation({ mutationFn: api.release });
+  const back = () => {
+    setConfirming(null);
+    release.mutate();
+  };
+
   // Whatever the outcome, the slots and sessions may have changed under us (someone else booked).
   const book = useMutation({
     mutationFn: api.book,
-    onSettled: () =>
-      Promise.all([
-        queryClient.invalidateQueries({ queryKey: ["slots"] }),
-        queryClient.invalidateQueries({ queryKey: ["sessions"] }),
-      ]),
+    onMutate: () => setFailure(null),
+    onError: (error) => {
+      setFailure(error);
+      back();
+    },
+    onSuccess: () => setConfirming(null),
+    onSettled: refresh,
   });
 
   return (
@@ -68,10 +107,26 @@ export function BookSlots({ canBook }: { canBook: boolean }) {
           Next week
         </button>
       </div>
-      {book.isError && (
+      {failure !== null && (
         <p role="alert" className="mt-2 text-red-700">
-          {messageFor(book.error)}
+          {messageFor(failure)}
         </p>
+      )}
+      {confirming !== null && (
+        <section aria-label="Confirm booking" className="mt-2 rounded border p-3">
+          <p>{formatInstant(confirming.startsAt, user.timeZone)} is held for you for 2 minutes.</p>
+          <div className="mt-2 flex gap-3">
+            <button
+              className="rounded border px-2 py-0.5 hover:bg-slate-100"
+              onClick={() => book.mutate(confirming.blockId)}
+            >
+              Confirm booking
+            </button>
+            <button className="underline" onClick={back}>
+              Back
+            </button>
+          </div>
+        </section>
       )}
       {slots.isError && <p role="alert">Could not load the slots.</p>}
       {slots.data?.length === 0 && <p className="mt-2 text-slate-600">No open slots this week.</p>}
@@ -82,8 +137,9 @@ export function BookSlots({ canBook }: { canBook: boolean }) {
             {slot.held && <span className="text-slate-600">Held</span>}
             {canBook && !slot.held && (
               <button
-                className="rounded border px-2 py-0.5 hover:bg-slate-100"
-                onClick={() => book.mutate(slot.blockId)}
+                className="rounded border px-2 py-0.5 hover:bg-slate-100 disabled:opacity-40"
+                disabled={confirming !== null || hold.isPending}
+                onClick={() => hold.mutate(slot)}
               >
                 Book
               </button>

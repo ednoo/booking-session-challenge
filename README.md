@@ -93,7 +93,7 @@ feature, like the API modules. The role of the signed-in user picks the screens.
   cap, double booking) are tested once, in the API. A manual run in a browser against the real API
   covered each role (student, coach, enrollment); it found the dev database needed migrating and
   seeding, now in the run table.
-- Not built, for time: routing and deep links, live updates (polling), pagination, accessibility
+- Not built, for time: routing and deep links, live updates beyond the 10 s slot refresh, pagination, accessibility
   audit, a coach view of their booked sessions, end-to-end browser tests.
 
 ## Assumptions and decisions so far
@@ -161,8 +161,9 @@ feature, like the API modules. The role of the signed-in user picks the screens.
 - A student holds an open slot for 2 minutes (`POST /holds`, `DELETE /holds`); one hold per student,
   a new hold replaces the old one. Another student's hold gives 409 `SlotHeld` on booking; booking
   without a hold is allowed. Booking releases the holder's hold. The slot list marks other
-  students' holds as `held`, and the web app shows them as "Held" and refetches every 10 s. The web
-  app has no Hold button yet; holds are API-only.
+  students' holds as `held`, and the web app shows them as "Held" and refetches every 10 s. In the
+  web app, Book is two steps: it holds the slot, then a confirm panel offers Confirm booking or
+  Back (releases the hold). If holds are unavailable (503), the confirm step still works.
 - Postgres stays the arbiter: a hold never grants a booking, and confirm always runs the full
   transaction. Redis only gets in the way, never the other way round.
 - Redis fails open: calls time out after 200 ms; booking and listing skip the hold check, and a

@@ -72,6 +72,12 @@ export function createApi({ baseUrl, fetchFn = fetch, getToken, onUnauthorized }
     slots: (coachId: string, week: string): Promise<Slot[]> =>
       get(slotSchema.array(), `/coaches/${coachId}/slots?week=${week}`),
     book: (blockId: string): Promise<Session> => post(sessionSchema, "/sessions", { blockId }),
+    hold: async (blockId: string): Promise<void> => {
+      await send("POST", "/holds", { blockId });
+    },
+    release: async (): Promise<void> => {
+      await send("DELETE", "/holds");
+    },
     sessions: (): Promise<Session[]> => get(sessionSchema.array(), "/sessions"),
     cancel: (sessionId: string): Promise<Session> =>
       post(sessionSchema, `/sessions/${sessionId}/cancel`),

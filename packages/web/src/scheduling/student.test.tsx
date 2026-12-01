@@ -25,6 +25,13 @@ function session(n: number, startsAt: string, status: Session["status"] = "booke
   };
 }
 
+const holdOk = { "POST /holds": { status: 201 }, "DELETE /holds": { status: 204 } };
+
+async function bookFirstSlot() {
+  await userEvent.click(await screen.findByRole("button", { name: "Book" }));
+  await userEvent.click(await screen.findByRole("button", { name: "Confirm booking" }));
+}
+
 const slotsPath = `GET /coaches/${dana.id}/slots`;
 
 test("slots show in the viewer's zone", async () => {
@@ -43,6 +50,7 @@ test("booking moves the slot to my sessions", async () => {
   let sessions: Session[] = [];
   renderSignedIn(alex, {
     ...active,
+    ...holdOk,
     "GET /users": { body: [alex, dana] },
     [slotsPath]: () => ({ body: slots }),
     "GET /sessions": () => ({ body: sessions }),
@@ -54,7 +62,7 @@ test("booking moves the slot to my sessions", async () => {
     },
   });
 
-  await userEvent.click(await screen.findByRole("button", { name: "Book" }));
+  await bookFirstSlot();
 
   const upcoming = await screen.findByRole("region", { name: "Upcoming sessions" });
   expect(await within(upcoming).findByText(/Tue 21 Jul, 10:00/)).toBeTruthy();
@@ -65,6 +73,7 @@ test("a taken slot shows a message and refreshes the slots", async () => {
   let slotCalls = 0;
   const { calls } = renderSignedIn(alex, {
     ...active,
+    ...holdOk,
     "GET /users": { body: [alex, dana] },
     [slotsPath]: () =>
       slotCalls++ === 0 ? { body: [slot(1, "2099-07-21T14:00:00.000Z")] } : { body: [] },
@@ -72,7 +81,7 @@ test("a taken slot shows a message and refreshes the slots", async () => {
     "POST /sessions": { status: 409, body: { statusCode: 409, error: "SlotTaken" } },
   });
 
-  await userEvent.click(await screen.findByRole("button", { name: "Book" }));
+  await bookFirstSlot();
 
   expect((await screen.findByRole("alert")).textContent).toMatch(/just taken/);
   expect(calls.filter((call) => call === slotsPath)).toHaveLength(2);
@@ -82,13 +91,14 @@ test("a taken slot shows a message and refreshes the slots", async () => {
 test("reaching the cap shows a message", async () => {
   renderSignedIn(alex, {
     ...active,
+    ...holdOk,
     "GET /users": { body: [alex, dana] },
     [slotsPath]: { body: [slot(1, "2099-07-21T14:00:00.000Z")] },
     "GET /sessions": { body: [] },
     "POST /sessions": { status: 409, body: { statusCode: 409, error: "UpcomingLimitReached" } },
   });
 
-  await userEvent.click(await screen.findByRole("button", { name: "Book" }));
+  await bookFirstSlot();
 
   expect((await screen.findByRole("alert")).textContent).toMatch(/3 upcoming sessions/);
 });
@@ -217,4 +227,58 @@ test("a held slot is unavailable and the list refreshes every 10 seconds", async
   } finally {
     vi.useRealTimers();
   }
+});
+
+test("booking asks to confirm and Back releases the hold", async () => {
+  const { calls } = renderSignedIn(alex, {
+    ...active,
+    ...holdOk,
+    "GET /users": { body: [alex, dana] },
+    [slotsPath]: { body: [slot(1, "2099-07-21T14:00:00.000Z")] },
+    "GET /sessions": { body: [] },
+  });
+
+  await userEvent.click(await screen.findByRole("button", { name: "Book" }));
+  const panel = await screen.findByRole("region", { name: "Confirm booking" });
+  expect(within(panel).getByText(/Tue 21 Jul, 10:00 is held for you/)).toBeTruthy();
+  await userEvent.click(within(panel).getByRole("button", { name: "Back" }));
+
+  expect(screen.queryByRole("region", { name: "Confirm booking" })).toBeNull();
+  expect(calls).toContain("DELETE /holds");
+  expect(calls).not.toContain("POST /sessions");
+});
+
+test("a slot another student holds cannot be confirmed", async () => {
+  renderSignedIn(alex, {
+    ...active,
+    "GET /users": { body: [alex, dana] },
+    [slotsPath]: { body: [slot(1, "2099-07-21T14:00:00.000Z")] },
+    "GET /sessions": { body: [] },
+    "POST /holds": { status: 409, body: { statusCode: 409, error: "SlotHeld" } },
+  });
+
+  await userEvent.click(await screen.findByRole("button", { name: "Book" }));
+
+  expect((await screen.findByRole("alert")).textContent).toMatch(/holding that slot/);
+  expect(screen.queryByRole("region", { name: "Confirm booking" })).toBeNull();
+});
+
+test("booking still works when holds are unavailable", async () => {
+  let booked = false;
+  renderSignedIn(alex, {
+    ...active,
+    "GET /users": { body: [alex, dana] },
+    [slotsPath]: { body: [slot(1, "2099-07-21T14:00:00.000Z")] },
+    "GET /sessions": () => ({ body: booked ? [session(1, "2099-07-21T14:00:00.000Z")] : [] }),
+    "POST /holds": { status: 503, body: { statusCode: 503, error: "HoldsUnavailable" } },
+    "POST /sessions": () => {
+      booked = true;
+      return { status: 201, body: session(1, "2099-07-21T14:00:00.000Z") };
+    },
+  });
+
+  await bookFirstSlot();
+
+  const upcoming = await screen.findByRole("region", { name: "Upcoming sessions" });
+  expect(await within(upcoming).findByText(/Tue 21 Jul, 10:00/)).toBeTruthy();
 });
