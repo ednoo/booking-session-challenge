@@ -81,6 +81,15 @@ openspec/        specs and change proposals (the plan, the decisions, the reject
   transaction, at least once, so handlers are idempotent. The cancel handler takes the same
   per-student lock as booking, so a booking racing a suspension ends refused or cancelled. A
   failing handler blocks later events until it succeeds (no retry limit or dead-letter yet).
+- Booking records `SessionBooked` and a student's own cancel records `SessionCancelled` (reason
+  `student_cancelled`) in the same transaction; a repeat booking or cancel that changes nothing
+  records nothing. Notifications consumes both (and the suspension `SessionCancelled`) and writes
+  one in-app message for the student and one for the coach per event. Messages store structured
+  data (kind, session, start instant, reason), not text, so the web app words them and shows the
+  time in the viewer's zone. A unique (event, recipient) pair makes redelivery harmless. Channels
+  sit behind a small `NotificationChannel` interface (`NotificationsService.addChannel`); SMS or
+  email would be one more channel, with Scheduling untouched. `GET /notifications` lists your own
+  messages newest first and `POST /notifications/:id/read` marks one read; someone else's id is 404.
 - Scheduling rules live in Postgres, so concurrent requests cannot slip past them: an exclusion
   constraint on a coach's blocks (touching is allowed, overlapping is not), a partial unique index
   (one booked session per block), an exclusion constraint on a student's booked sessions, and a
@@ -102,7 +111,7 @@ openspec/        specs and change proposals (the plan, the decisions, the reject
 - Invalid request bodies give 422 `InvalidRequest`. Errors look like `{ statusCode, error: "Code" }`.
 - Not built, for time: student deactivation, coach deactivation (cancel sessions, remove open
   blocks) and the coach active check in booking. Each is one more outbox event type plus a handler.
-- Next steps: relay dead-letter and retry limit, coach view of sessions, a publishing horizon, reuse of the slot after a cancelled
+- Next steps: SMS and email channels, notification preferences, pagination and mark-all-read, relay dead-letter and retry limit, coach view of sessions, a publishing horizon, reuse of the slot after a cancelled
   session when the coach wants to delete the block.
 
 ## AI tools used
