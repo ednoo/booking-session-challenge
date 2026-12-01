@@ -114,7 +114,7 @@ export function BookSlots({ canBook }: { canBook: boolean }) {
       )}
       {confirming !== null && (
         <section aria-label="Confirm booking" className="mt-2 rounded border p-3">
-          <p>{formatInstant(confirming.startsAt, user.timeZone)} is held for you for 2 minutes.</p>
+          <p>{formatInstant(confirming.startsAt, user.timeZone)} is held for you for 10 seconds.</p>
           <div className="mt-2 flex gap-3">
             <button
               className="rounded border px-2 py-0.5 hover:bg-slate-100"

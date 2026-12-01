@@ -158,7 +158,7 @@ feature, like the API modules. The role of the signed-in user picks the screens.
 
 ### Slot holds
 
-- A student holds an open slot for 2 minutes (`POST /holds`, `DELETE /holds`); one hold per student,
+- A student holds an open slot for 10 seconds (`POST /holds`, `DELETE /holds`); one hold per student,
   a new hold replaces the old one. Another student's hold gives 409 `SlotHeld` on booking; booking
   without a hold is allowed. Booking releases the holder's hold. The slot list marks other
   students' holds as `held`, and the web app shows them as "Held" and refetches every 10 s. In the

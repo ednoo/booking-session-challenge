@@ -3,7 +3,7 @@ import { Redis } from "ioredis";
 import { PrismaClient } from "../prisma.ts";
 import { fail } from "./errors.ts";
 
-export const DEFAULT_HOLD_TTL_MS = 120_000;
+export const DEFAULT_HOLD_TTL_MS = 10_000;
 
 /** The hold lifetime; a class so tests can shorten it. */
 @Injectable()
