@@ -22,3 +22,6 @@ export const userSchema = z.object({
 export type User = z.infer<typeof userSchema>;
 
 export const loginRequestSchema = z.object({ userId: z.uuid() });
+
+/** What `POST /login` answers: a signed token and the user it identifies. */
+export const loginResponseSchema = z.object({ token: z.string(), user: userSchema });
