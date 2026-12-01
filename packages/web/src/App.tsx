@@ -2,6 +2,8 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { useState } from "react";
 import { AuthGate } from "./auth/AuthGate.tsx";
 import { useSession } from "./auth/session.tsx";
+import { Inbox } from "./notifications/Inbox.tsx";
+import { StudentHome } from "./scheduling/StudentHome.tsx";
 
 interface Props {
   baseUrl: string;
@@ -36,6 +38,8 @@ function Shell() {
           </button>
         </p>
       </header>
+      {user.role === "student" && <StudentHome />}
+      <Inbox />
     </div>
   );
 }
