@@ -1,181 +1,200 @@
 # Coaching Session Booking
 
-Take-home: coaches publish availability, students book and cancel sessions, the enrollment team
-suspends and reactivates students, in-app notifications. TypeScript (strict) on API and web.
-
-Status: API (identity, enrollment, scheduling, outbox, notifications, slot holds) and web app are
-built.
+Coaches publish availability, students book and cancel sessions, the enrollment team suspends and
+reactivates students, and in-app messages announce changes. TypeScript (strict) on API and web.
 
 ## Run, test, check
 
-Everything runs in Docker Compose. Node and pnpm are not needed on the host, only Docker.
+Only Docker is needed on the host.
 
-| What                | Command                                                                                                                                                |
-| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Start the stack     | `docker compose up -d` (first start installs dependencies)                                                                                             |
-| Prepare demo data   | `docker compose exec api pnpm --filter @challenge/api exec prisma migrate deploy`, then `docker compose exec api pnpm --filter @challenge/api db:seed` |
-| Run the tests       | `docker compose exec api pnpm test`                                                                                                                    |
-| Run every gate      | `./scripts/check.sh`                                                                                                                                   |
-| Stop the stack      | `docker compose down`                                                                                                                                  |
-| Wipe all local data | `docker compose down -v`                                                                                                                               |
+| What             | Command                                                                                                                                                |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Start the stack  | `docker compose up -d` (first start installs dependencies)                                                                                             |
+| Migrate and seed | `docker compose exec api pnpm --filter @challenge/api exec prisma migrate deploy`, then `docker compose exec api pnpm --filter @challenge/api db:seed` |
+| Tests            | `docker compose exec api pnpm test`                                                                                                                    |
+| Every gate       | `./scripts/check.sh` (`tsc --strict` + `noUncheckedIndexedAccess`, ESLint with `no-floating-promises`, Prettier, tests)                                |
+| Stop / wipe      | `docker compose down` / `docker compose down -v`                                                                                                       |
 
-`pnpm check` (what `check.sh` runs) is: `tsc --strict` with `noUncheckedIndexedAccess`, ESLint
-(including `no-floating-promises`), Prettier, then the tests.
+Open http://127.0.0.1:5174 and pick a user (API on `:3100`, Postgres `:5433`, Redis `:6380`, all on
+`127.0.0.1`). `db:seed` creates three students (Toronto, Vancouver, Paris), two coaches with open
+blocks for the next 14 days, one enrollment user and one admin; run it again to reset the demo data.
 
-Open http://127.0.0.1:5174 and pick a user: students book and cancel, coaches publish blocks,
-enrollment (or admin) suspends and reactivates students. Tests migrate their own database; the
-development database needs the two commands above once, and `db:seed` again to reset the demo data.
+`NODE_ENV` picks `development` or `test` (`.env.<name>`, committed on purpose: local-only
+credentials). Tests use `challenge_test` and Redis `/1`, and refuse to start against anything else.
 
-## Services and ports
+## Structure
 
-All published on `127.0.0.1` only. Ports avoid common clashes (3000, 5432, 6379).
-
-| Service | What                 | Host address          |
-| ------- | -------------------- | --------------------- |
-| `web`   | Vite + React         | http://127.0.0.1:5174 |
-| `api`   | NestJS (`/health`)   | http://127.0.0.1:3100 |
-| `db`    | Postgres 18          | `127.0.0.1:5433`      |
-| `redis` | Redis 8 (slot holds) | `127.0.0.1:6380`      |
-
-## Environments
-
-`NODE_ENV` selects `development` or `test`, each with its own `.env.<name>` file.
-
-|             | Postgres database | Redis database |
-| ----------- | ----------------- | -------------- |
-| development | `challenge_dev`   | `/0`           |
-| test        | `challenge_test`  | `/1`           |
-
-`pnpm test` creates and migrates `challenge_test` first. The test run refuses to start unless
-`DATABASE_URL` names a database ending in `_test` and `REDIS_URL` selects `/1`, so a test can never
-touch development data.
-
-## Layout
+```mermaid
+flowchart LR
+  web["web (React)"] -->|HTTP, shared zod contracts| api
+  subgraph api["api (NestJS)"]
+    identity
+    enrollment
+    scheduling
+    notifications
+    outbox
+  end
+  scheduling -->|EnrollmentPort| enrollment
+  scheduling -->|same transaction| outbox
+  enrollment -->|same transaction| outbox
+  outbox -->|relay, at least once| scheduling
+  outbox -->|relay, at least once| notifications
+  scheduling --> pg[(Postgres)]
+  scheduling -.->|holds, fail open| redis[(Redis)]
+```
 
 ```
-packages/api     NestJS API, Prisma schema, test-environment guard
-packages/web     Vite + React app
+packages/api     NestJS API, Prisma schema; one module per slice
+packages/web     Vite + React app; one folder per feature
 packages/shared  zod contracts used by both
-openspec/        specs and change proposals (the plan, the decisions, the rejected options)
+openspec/        specs, designs and rejected options (local, not committed)
 ```
 
-## Web app
+One module per business slice, talking only through exported providers and the outbox, so the
+changes the brief names stay local: Enrollment leaving for another system is a swap of
+`EnrollmentPort`; SMS or email is one more `NotificationChannel`; neither touches Scheduling. Lint
+blocks imports of another module's internals. Request and response shapes are zod schemas in
+`shared`, parsed by API controllers and the web client alike. The web feature folders follow the same
+rule (they import only `api.ts`, `time.ts`, `auth/` and the contracts).
 
-`packages/web`: React 19, Vite, TanStack Query, Tailwind CSS 4, Testing Library with jsdom.
+**Suspending a student** shows how the parts meet: Enrollment never calls Scheduling.
 
+```mermaid
+sequenceDiagram
+  participant E as Enrollment
+  participant O as Outbox
+  participant S as Scheduling
+  participant N as Notifications
+  E->>O: suspend + StudentSuspended (one transaction)
+  O->>S: relay delivers event
+  S->>O: cancel upcoming sessions + SessionCancelled (one transaction)
+  O->>N: relay delivers each cancel
+  N->>N: message for student and coach
 ```
-src/api.ts            every API call; parses each response with the shared zod contract
-src/time.ts           UTC instant to the viewer's zone (Intl), week arithmetic
-src/auth/             picker login, signed-in session context, sign-out on any 401
-src/scheduling/       student (slots, book, sessions, cancel, suspended banner) and coach screens
-src/notifications/    inbox for every role
-src/enrollment/       student list with suspend and reactivate
+
+**Booking** is decided by the database, not the service code:
+
+```mermaid
+flowchart TD
+  A[POST /sessions] --> C{held by someone else?}
+  C -- yes --> X2[409 SlotHeld]
+  C -- no --> B{student active?}
+  B -- no --> X1[403 StudentNotActive]
+  B -- yes --> D[transaction: per-student advisory lock]
+  D --> E{fewer than 3 upcoming?}
+  E -- no --> X3[409 UpcomingLimitReached]
+  E -- yes --> F[insert session]
+  F -->|unique index on block| X4[409 SlotTaken]
+  F -->|exclusion constraint on student| X5[409 StudentBusy]
+  F --> G[201 + SessionBooked event]
 ```
 
-A feature folder imports only `api.ts`, `time.ts`, `auth/` and the shared contracts, never another
-feature, like the API modules. The role of the signed-in user picks the screens.
+## Technical choices
 
-- TanStack Query holds server state (one key per resource; a mutation invalidates what it changes;
-  a refused booking refetches the slots). Rejected: effects plus local state per screen (hand-rolled
-  loading and stale state), Redux or Zustand (nothing is global except the signed-in user).
-- No router: the role picks the screens and no URL needs restoring. Cost: no deep links, and the
-  back button leaves the app. Rejected: React Router and a protected route (a dependency and a
-  layer for four screens).
-- Tailwind CSS 4 through `@tailwindcss/vite`, utility classes only, no component library. Visual
-  design is out of scope in the brief.
-- Times are formatted with `Intl.DateTimeFormat` in the zone from `GET /me`, never the browser's.
-  Coaches type a wall time in their own zone; the API converts it.
-- The suspended banner reads `GET /enrollment/students/me`, so it shows before a booking is refused;
-  the API still refuses the booking.
-- Request parsing happens in the controllers (shared zod schemas), the services take typed input.
-- Tests are component tests against an injected fake `fetch` whose answers are parsed with the real
-  contracts. They check states, messages for error codes and refetching; business rules (24 hours,
-  cap, double booking) are tested once, in the API. A manual run in a browser against the real API
-  covered each role (student, coach, enrollment); it found the dev database needed migrating and
-  seeding, now in the run table.
-- Not built, for time: routing and deep links, live updates beyond the 10 s slot refresh, pagination, accessibility
-  audit, a coach view of their booked sessions, end-to-end browser tests.
+- **NestJS 12, Prisma 7, Postgres 18**: Postgres for unique indexes and `GiST` exclusion constraints;
+  Prisma for migrations and typed queries (constraints are raw SQL in migrations).
+- **Redis 8** only for slot holds. **zod** for contracts shared by API and web.
+- **React 19, Vite, TanStack Query, Tailwind 4**, Testing Library. No router (the role picks the
+  screens; cost: no deep links) and no component library (visual design is out of scope).
+- **Node 26 LTS**. Prisma warns it is not on its supported list; it works, fallback is `node:24`.
+  Time-zone maths uses built-in `Temporal`, no library. TypeScript pinned to 6.0.3
+  (typescript-eslint does not support 7 yet).
+- **Tests**: Vitest against real Postgres and Redis, no mocks; one test per spec scenario. Web tests
+  use an injected fake `fetch` and check screens and messages only; business rules are tested once,
+  in the API. Required cases (double booking race, overlap and touching blocks, 3-session cap, 24 h
+  boundary, Toronto/Vancouver/Paris and DST, suspended student) are in
+  `packages/api/src/scheduling/*.e2e.test.ts` and `lifecycle.e2e.test.ts`.
 
-## Assumptions and decisions so far
+## Assumptions and trade-offs
 
-- Node 26 LTS. Prisma 7.10.1 and NestJS 12 were smoke-tested on it. Prisma's installer warns that
-  it lists Node 20.19, 22.12 and 24 as supported and not 26; it works, and the fallback is `node:24`.
-- TypeScript is pinned to 6.0.3: typescript-eslint does not support 7 yet.
-- `.env.development` and `.env.test` are committed on purpose. They hold local-only credentials for
-  the Compose database, nothing else.
-- One Postgres schema with module-prefixed tables and no cross-module foreign keys, so a module
-  (Enrollment moves to another system next year) can be lifted out.
-- The API allows cross-origin calls from the web app's published port only.
-- Login is a current-user picker: `GET /users` is public and `POST /login { userId }` returns a
-  signed bearer token (HMAC-SHA256, 8 hour expiry, no revocation). No passwords, so anyone can act
-  as anyone; the token only stops edits. Set a real `AUTH_SECRET` outside local development.
-- One role per user (`student`, `coach`, `enrollment`, `admin`). `admin` passes wherever
-  `enrollment` is allowed; no other role implies another. Routes opt in with `@Roles(...)`.
-- Enrollment owns its own student table (`enrollment_students`, no foreign key to identity) and
-  everything else reads it through `EnrollmentPort`; lint blocks imports of its other files. A
-  student with no row is not enrolled, which reads as `null`, never `active`, so they cannot book.
-  Only seeded demo students are enrolled; registration is out of scope.
-- Suspending a student cancels their upcoming booked sessions (reason `student_unavailable`, the
-  24 hour rule does not apply) and the slots reopen. Reactivation does not restore them. Past
-  sessions are untouched, and a suspended student still sees all their sessions.
-- Cross-module reactions go through a Postgres outbox (`outbox_events`) written in the same
-  transaction as the change that caused them. A relay polls every 500 ms and delivers one event per
-  transaction, at least once, so handlers are idempotent. The cancel handler takes the same
-  per-student lock as booking, so a booking racing a suspension ends refused or cancelled. A
-  failing handler blocks later events until it succeeds (no retry limit or dead-letter yet).
-- Booking records `SessionBooked` and a student's own cancel records `SessionCancelled` (reason
-  `student_cancelled`) in the same transaction; a repeat booking or cancel that changes nothing
-  records nothing. Notifications consumes both (and the suspension `SessionCancelled`) and writes
-  one in-app message for the student and one for the coach per event. Messages store structured
-  data (kind, session, start instant, reason), not text, so the web app words them and shows the
-  time in the viewer's zone. A unique (event, recipient) pair makes redelivery harmless. Channels
-  sit behind a small `NotificationChannel` interface (`NotificationsService.addChannel`); SMS or
-  email would be one more channel, with Scheduling untouched. `GET /notifications` lists your own
-  messages newest first and `POST /notifications/:id/read` marks one read; someone else's id is 404.
-- Scheduling rules live in Postgres, so concurrent requests cannot slip past them: an exclusion
-  constraint on a coach's blocks (touching is allowed, overlapping is not), a partial unique index
-  (one booked session per block), an exclusion constraint on a student's booked sessions, and a
-  per-student advisory lock for the 3-upcoming cap.
-- Weeks start on Monday, in the viewer's zone. Blocks are entered as wall time plus the coach's
-  zone and stored as UTC. When clocks go back, a time that occurs twice means the earlier one; a
-  time skipped when clocks go forward is refused (422). Time-zone maths uses `Temporal` (built into
-  Node 26), no library.
-- Test expectations use Vancouver and Paris on a July date: Node 26's time-zone data already treats
-  Vancouver as permanent daylight time in winter, so a winter offset would depend on the tzdata
-  release.
-- A student cannot hold two overlapping booked sessions (the brief does not say; back-to-back is
-  fine).
-- A block that has, or had, any session cannot be deleted, so history stays intact. Delete and
-  publish again instead of editing; there is no move endpoint.
-- A suspended student may still cancel (the brief only forbids new bookings). Cancelling a session
-  that is already cancelled succeeds and changes nothing. Another student's session or block reads
-  as 404, not 403, so ids do not leak.
-- Invalid request bodies give 422 `InvalidRequest`. Errors look like `{ statusCode, error: "Code" }`.
-- Not built, for time: student deactivation, coach deactivation (cancel sessions, remove open
-  blocks) and the coach active check in booking. Each is one more outbox event type plus a handler.
-- Next steps: SMS and email channels, notification preferences, pagination and mark-all-read, relay dead-letter and retry limit, coach view of sessions, a publishing horizon, reuse of the slot after a cancelled
-  session when the coach wants to delete the block.
+- **Login is a user picker with a signed token.** The brief's versions conflict (English: simple
+  authentication; French: a list to pick the user is enough). `GET /users` is public, `POST /login`
+  returns an HMAC-SHA256 token (8 h, no revocation) that every route checks. No passwords, so anyone
+  can act as anyone; the token only stops edits. Set a real `AUTH_SECRET` outside local use.
+- **Postgres decides double booking.** A partial unique index (one booked session per block) and
+  exclusion constraints (no overlapping blocks per coach, no overlapping booked sessions per student)
+  make the race lose in the database; the API maps the error to 409. Trade-off: the service reads
+  driver codes (`23505`, `23P01`).
+- **The 3-upcoming cap is a per-student advisory lock plus a count**, since a count across rows cannot
+  be an index. Trade-off: every writer must take the lock; there is one booking path, and a race test.
+- **Holds are advisory and fail open.** A student holds a slot for 10 s (`POST /holds`); another
+  student's booking then gets 409 `SlotHeld`. A hold never grants a booking. If Redis is down (200 ms
+  timeout) booking works and `POST /holds` answers 503. Holds vanish on a Redis restart.
+- **Outbox between modules.** Events are written in the same transaction as the change, relayed every
+  500 ms, delivered at least once to idempotent handlers. A failing handler blocks later events.
+- One role per user (`student`, `coach`, `enrollment`, `admin`; admin passes wherever enrollment does).
+- A student with no enrollment row is not enrolled and cannot book. Registration is out of scope.
+- Suspending cancels upcoming sessions (reason `student_unavailable`, the 24 h rule does not apply);
+  reactivation does not restore them. A suspended student still sees their sessions and may still
+  cancel.
+- A student cannot hold two overlapping sessions (back-to-back is fine). A block that has ever had a
+  session cannot be deleted; there is no edit, delete and publish again.
+- Blocks are 30 or 60 minutes, entered as wall time in the coach's zone, stored as UTC, shown in the
+  viewer's zone. Weeks start Monday. A time that occurs twice at a clock change means the earlier one;
+  a skipped time is refused (422).
+- Test dates use July: Node 26's tzdata already treats Vancouver as permanent daylight time in winter.
+- Another user's session or block reads as 404, not 403. Invalid bodies give 422 `InvalidRequest`.
+  Errors are `{ statusCode, error: "Code" }`.
+- Messages store structured data (kind, session, start instant), not text; the web app words them.
 
-### Slot holds
+### Rejected and cut
 
-- A student holds an open slot for 10 seconds (`POST /holds`, `DELETE /holds`); one hold per student,
-  a new hold replaces the old one. Another student's hold gives 409 `SlotHeld` on booking; booking
-  without a hold is allowed. Booking releases the holder's hold. The slot list marks other
-  students' holds as `held`, and the web app shows them as "Held" and refetches every 10 s. In the
-  web app, Book is two steps: it holds the slot, then a confirm panel offers Confirm booking or
-  Back (releases the hold). If holds are unavailable (503), the confirm step still works.
-- Postgres stays the arbiter: a hold never grants a booking, and confirm always runs the full
-  transaction. Redis only gets in the way, never the other way round.
-- Redis fails open: calls time out after 200 ms; booking and listing skip the hold check, and a
-  hold request answers 503 `HoldsUnavailable`. A Redis restart drops holds (no persistence).
-- A hold request checks that the block exists and is not already booked (409 `SlotTaken`);
-  suspension, the 3-session cap and coach status are checked at confirm.
-- Booking checks the student's enrollment status before opening its transaction, so one booking
-  never needs two database connections at once. A suspension landing in that gap is cancelled by
-  the `StudentSuspended` handler.
-- Next steps: live updates over SSE, circuit breaker and degraded `/health`; the Lua scripts build
-  a key outside `KEYS`, so Redis Cluster would need hash tags.
+- Direct calls between modules for suspension and notifications: rejected for the outbox, which
+  keeps Scheduling unaware of Enrollment and Notifications.
+- Service-side overlap and double-booking checks alone: rejected, they lose races. The database
+  enforces them.
+- Redis holds as the authority, a circuit breaker and SSE live updates: cut. Holds are advisory,
+  fail open and the web polls every 10 s.
+- Redux or Zustand (nothing is global except the signed-in user) and effects with local state per
+  screen (hand-rolled loading and stale state): rejected for TanStack Query.
+- React Router and protected routes: rejected, a dependency and a layer for four screens.
+- A date library for time zones: rejected for built-in `Temporal`.
+- Student and coach deactivation: cut for time (see Next steps).
+- Review findings fixed, not left: the outbox relay now survives a failed run, a reactivated student
+  keeps their sessions, no hold on an already booked slot, the enrollment check runs outside the
+  booking transaction (pool exhaustion risk), `REDIS_URL` is required.
+
+## Trying it
+
+Rules worth clicking through, as a seeded user, with the test that covers each:
+
+| Rule                | Try                                                     | Expect                              | Test                                                     |
+| ------------------- | ------------------------------------------------------- | ----------------------------------- | -------------------------------------------------------- |
+| Overlap vs touching | Dana: publish inside an existing block, then at its end | 409 `BlockOverlaps`, then accepted  | `availability.e2e.test.ts`                               |
+| Viewer's zone       | Dana's 09:00 block as Alex, Bea, Chloé                  | 9:00 AM, 6:00 AM, 3:00 PM           | `availability.e2e.test.ts`, `student.test.tsx`           |
+| Double booking      | Two students book one slot at once                      | One 201, one 409 `SlotTaken`        | `booking.e2e.test.ts` "Concurrent bookings of one slot"  |
+| 3-session cap       | Alex books a fourth                                     | 409 `UpcomingLimitReached`          | `booking.e2e.test.ts`                                    |
+| 24 h cancel         | Cancel a session under 24 h away                        | 409 `CancellationTooLate`           | `cancellation.e2e.test.ts` (clock fixed at the boundary) |
+| Suspended student   | Eli suspends Chloé                                      | Banner, no Book, sessions cancelled | `booking.e2e.test.ts`, `lifecycle.e2e.test.ts`           |
+| Hold                | Bea clicks Book, Alex books the slot within 10 s        | 409 `SlotHeld`                      | `holds.e2e.test.ts`                                      |
+| Redis down          | `docker compose stop redis`, book                       | Booking works, holds 503            | `holds-redis-down.e2e.test.ts`                           |
+
+## Next steps
+
+In the order I would do them:
+
+- Student and coach deactivation (cancel sessions, remove open blocks): one outbox event type and
+  handler each; the coach active check in booking.
+- Read enrollment status inside the booking transaction, closing a millisecond window where a
+  suspension landing between the check and the lock is missed; check suspension at hold time.
+- Outbox hardening: retry limit and dead letter, validate payloads.
+- Live updates (SSE over Redis) instead of 10 s polling; circuit breaker and degraded `/health` for
+  Redis.
+- Real authentication; SMS and email channels; coach view of booked sessions; web routing,
+  accessibility audit and browser tests.
 
 ## AI tools used
 
-To be completed before submission: which tools, for what, and what was corrected or rejected.
+- **Claude Code (Anthropic)**, agentic build: it planned, designed, wrote code and tests, ran the
+  gates and committed. I set the brief, the rules in `CLAUDE.md` and the decisions, and reviewed the
+  result. No other AI tool was used.
+- **OpenSpec** (CLI driven by Claude) kept a proposal, design with rejected alternatives, scenario
+  specs and tasks per change. Local, not committed.
+- **Tests first**: each scenario became a failing test against the real database, then the code.
+- **Independent reviews** (`/code-review`) after scheduling, after slot holds and over the web app,
+  with fixes folded into the commit they belong to.
+- Cut on purpose: the first hours were too process-heavy, so I trimmed the process and kept the
+  structure; slot holds were limited to Redis holds; deactivation went to Next steps.
+
+Time spent, from `git log`: first commit 2026-11-30 18:41, last about 21:14 (roughly 2h30m wall
+clock between commits, not hours of attention).
