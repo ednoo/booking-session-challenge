@@ -18,3 +18,4 @@ export {
   type Session,
   type Slot,
 } from "./scheduling.ts";
+export { notificationKindSchema, notificationSchema, type Notification } from "./notification.ts";

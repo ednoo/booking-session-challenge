@@ -38,6 +38,8 @@ export interface TestUser {
 export interface Harness {
   prisma: ReturnType<typeof createPrismaClient>;
   relay: OutboxRelay;
+  /** Looks up a provider in the running app. */
+  get<T>(token: abstract new (...args: never[]) => T): T;
   clock: TestClock;
   user(role: Role, timeZone?: string): Promise<TestUser>;
   /** A student with an enrollment row (active unless told otherwise). */
@@ -75,6 +77,7 @@ export async function startHarness(): Promise<Harness> {
   const harness: Harness = {
     prisma,
     relay: app.get(OutboxRelay),
+    get: (token) => app.get(token),
     clock,
     async user(role, timeZone = "America/Toronto") {
       const row = await prisma.identityUser.create({
@@ -121,6 +124,7 @@ export async function startHarness(): Promise<Harness> {
       });
     },
     async reset() {
+      await prisma.notificationsMessage.deleteMany();
       await prisma.outboxEvent.deleteMany();
       await prisma.schedulingSession.deleteMany();
       await prisma.schedulingBlock.deleteMany();
