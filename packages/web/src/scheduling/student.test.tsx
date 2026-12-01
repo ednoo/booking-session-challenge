@@ -1,5 +1,5 @@
 import type { Notification, Session, Slot } from "@challenge/shared";
-import { screen, within } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, test, vi } from "vitest";
 import { alex, chloe, dana, uuid } from "../testing/fixtures.ts";
@@ -281,4 +281,28 @@ test("booking still works when holds are unavailable", async () => {
 
   const upcoming = await screen.findByRole("region", { name: "Upcoming sessions" });
   expect(await within(upcoming).findByText(/Tue 21 Jul, 10:00/)).toBeTruthy();
+});
+
+test("the confirm panel disappears when the hold lapses", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  try {
+    renderSignedIn(alex, {
+      ...active,
+      ...holdOk,
+      "GET /users": { body: [alex, dana] },
+      [slotsPath]: { body: [slot(1, "2099-07-21T14:00:00.000Z")] },
+      "GET /sessions": { body: [] },
+    });
+
+    await userEvent.click(await screen.findByRole("button", { name: "Book" }));
+    expect(await screen.findByRole("region", { name: "Confirm booking" })).toBeTruthy();
+    await vi.advanceTimersByTimeAsync(10_000);
+
+    await waitFor(() =>
+      expect(screen.queryByRole("region", { name: "Confirm booking" })).toBeNull(),
+    );
+    expect(await screen.findByRole("button", { name: "Book" })).toBeTruthy();
+  } finally {
+    vi.useRealTimers();
+  }
 });

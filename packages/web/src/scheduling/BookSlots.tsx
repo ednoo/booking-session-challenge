@@ -1,12 +1,14 @@
 import type { Slot } from "@challenge/shared";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useSession } from "../auth/session.tsx";
 import { addDays, formatInstant, mondayOf, todayIn } from "../time.ts";
 import { ApiError } from "../api.ts";
 import { messageFor } from "./messages.ts";
 
 const SLOTS_REFRESH_MS = 10_000;
+/** Matches the API hold lifetime; the panel goes away when the hold has lapsed. */
+const HOLD_MS = 10_000;
 
 /**
  * A coach's open slots for one week in the viewer's zone. Book holds the slot for the student, then
@@ -56,6 +58,15 @@ export function BookSlots({ canBook }: { canBook: boolean }) {
       return refresh();
     },
   });
+
+  useEffect(() => {
+    if (confirming === null) return;
+    const timer = setTimeout(() => {
+      setConfirming(null);
+      void queryClient.invalidateQueries({ queryKey: ["slots"] });
+    }, HOLD_MS);
+    return () => clearTimeout(timer);
+  }, [confirming, queryClient]);
 
   const release = useMutation({ mutationFn: api.release });
   const back = () => {
