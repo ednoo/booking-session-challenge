@@ -1,11 +1,14 @@
 import type { Role } from "@challenge/shared";
 import type { INestApplication } from "@nestjs/common";
 import { Test } from "@nestjs/testing";
+import { Redis } from "ioredis";
 import { AppModule } from "../app.module.ts";
 import { authSecret, signToken } from "../identity/token.ts";
 import { OutboxRelay } from "../outbox/outbox.relay.ts";
 import { createPrismaClient } from "../prisma.ts";
 import { Clock } from "./clock.ts";
+import { DEFAULT_HOLD_TTL_MS, HoldConfig } from "./holds.service.ts";
+import { createRedis } from "./redis.ts";
 
 /** A clock the test moves by hand. */
 export class TestClock extends Clock {
@@ -63,13 +66,17 @@ export interface Harness {
 }
 
 /** Real app, real test database, fixed clock (2026-12-01 12:00 UTC unless the test moves it). */
-export async function startHarness(): Promise<Harness> {
+export async function startHarness(options: { redisUrl?: string } = {}): Promise<Harness> {
   const prisma = createPrismaClient();
   const clock = new TestClock(new Date("2026-12-01T12:00:00Z"));
-  const moduleRef = await Test.createTestingModule({ imports: [AppModule] })
+  const builder = Test.createTestingModule({ imports: [AppModule] })
     .overrideProvider(Clock)
-    .useValue(clock)
-    .compile();
+    .useValue(clock);
+  // A Redis that cannot be reached, for the tests of losing Redis.
+  if (options.redisUrl !== undefined) {
+    builder.overrideProvider(Redis).useValue(createRedis(options.redisUrl));
+  }
+  const moduleRef = await builder.compile();
   const app: INestApplication = moduleRef.createNestApplication();
   await app.listen(0, "127.0.0.1");
   const url = await app.getUrl();
@@ -131,6 +138,8 @@ export async function startHarness(): Promise<Harness> {
       await prisma.enrollmentStudent.deleteMany();
       await prisma.identityUser.deleteMany();
       clock.set("2026-12-01T12:00:00Z");
+      app.get(HoldConfig).ttlMs = DEFAULT_HOLD_TTL_MS;
+      if (options.redisUrl === undefined) await app.get(Redis).flushdb();
     },
     async close() {
       await app.close();

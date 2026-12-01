@@ -7,6 +7,7 @@ import { PrismaClient } from "../prisma.ts";
 import { Clock } from "./clock.ts";
 import { uuidOrNever } from "./availability.service.ts";
 import { fail, pgCode } from "./errors.ts";
+import { HoldsService } from "./holds.service.ts";
 import { weekBounds } from "./time-zone.ts";
 
 const UPCOMING_LIMIT = 3;
@@ -41,6 +42,7 @@ export class BookingService {
     private readonly users: UsersRepository,
     private readonly enrollment: EnrollmentPort,
     private readonly outbox: OutboxService,
+    private readonly holds: HoldsService,
   ) {}
 
   async slots(viewer: User, coachId: string, week: string): Promise<Slot[]> {
@@ -62,17 +64,22 @@ export class BookingService {
       },
       orderBy: { startsAt: "asc" },
     });
+    const holders = await this.holds.holders(rows.map((row) => row.id));
     return rows.map((row) => ({
       blockId: row.id,
       coachId: row.coachId,
       startsAt: row.startsAt.toISOString(),
       endsAt: row.endsAt.toISOString(),
+      held: holders.has(row.id) && holders.get(row.id) !== viewer.id,
     }));
   }
 
   async book(student: User, blockId: string): Promise<{ session: Session; created: boolean }> {
+    // Convenience only: the transaction below still decides. A Redis failure skips this check.
+    const holder = (await this.holds.holders([blockId])).get(blockId);
+    if (holder !== undefined && holder !== student.id) throw fail(409, "SlotHeld");
     try {
-      return await this.prisma.$transaction(async (tx) => {
+      const result = await this.prisma.$transaction(async (tx) => {
         // Serialises this student's own bookings (cap, idempotency); other students never wait.
         await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`student:${student.id}`}))`;
         if ((await this.enrollment.statusOf(student.id)) !== "active") {
@@ -111,6 +118,8 @@ export class BookingService {
         });
         return { session: toSession(row), created: true };
       });
+      if (result.created) await this.holds.release(student.id, blockId).catch(() => undefined);
+      return result;
     } catch (error) {
       const code = pgCode(error);
       if (code === "23505") throw fail(409, "SlotTaken");

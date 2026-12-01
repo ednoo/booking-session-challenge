@@ -4,6 +4,8 @@ import { useSession } from "../auth/session.tsx";
 import { addDays, formatInstant, mondayOf, todayIn } from "../time.ts";
 import { messageFor } from "./messages.ts";
 
+const SLOTS_REFRESH_MS = 10_000;
+
 /** A coach's open slots for one week in the viewer's zone, with a Book button on each. */
 export function BookSlots({ canBook }: { canBook: boolean }) {
   const { api, user } = useSession();
@@ -20,6 +22,8 @@ export function BookSlots({ canBook }: { canBook: boolean }) {
     queryKey: ["slots", coachId, week],
     queryFn: () => api.slots(coachId ?? "", week),
     enabled: coachId !== undefined,
+    // Other students' holds come and go; polling keeps the list close enough (booking is checked in the API).
+    refetchInterval: SLOTS_REFRESH_MS,
   });
 
   // Whatever the outcome, the slots and sessions may have changed under us (someone else booked).
@@ -75,7 +79,8 @@ export function BookSlots({ canBook }: { canBook: boolean }) {
         {slots.data?.map((slot) => (
           <li key={slot.blockId} className="flex items-center gap-3">
             <span>{formatInstant(slot.startsAt, user.timeZone)}</span>
-            {canBook && (
+            {slot.held && <span className="text-slate-600">Held</span>}
+            {canBook && !slot.held && (
               <button
                 className="rounded border px-2 py-0.5 hover:bg-slate-100"
                 onClick={() => book.mutate(slot.blockId)}

@@ -16,6 +16,7 @@ export {
 export {
   blockSchema,
   bookRequestSchema,
+  holdRequestSchema,
   publishBlockRequestSchema,
   sessionSchema,
   sessionStatusSchema,

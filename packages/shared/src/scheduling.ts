@@ -19,12 +19,13 @@ export const publishBlockRequestSchema = z.object({
 
 export type PublishBlockRequest = z.infer<typeof publishBlockRequestSchema>;
 
-/** An open slot a student can book. */
+/** An open slot a student can book. `held` is true while another student holds it. */
 export const slotSchema = z.object({
   blockId: z.uuid(),
   coachId: z.uuid(),
   startsAt: z.iso.datetime(),
   endsAt: z.iso.datetime(),
+  held: z.boolean(),
 });
 
 export type Slot = z.infer<typeof slotSchema>;
@@ -47,3 +48,5 @@ export type Session = z.infer<typeof sessionSchema>;
 export const slotsQuerySchema = z.object({ week: z.iso.date() });
 
 export const bookRequestSchema = z.object({ blockId: z.uuid() });
+
+export const holdRequestSchema = z.object({ blockId: z.uuid() });

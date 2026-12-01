@@ -2,6 +2,7 @@ import { ApiError } from "../api.ts";
 
 /** One sentence per error code the scheduling API can answer; the rules themselves live in the API. */
 const MESSAGES: Record<string, string> = {
+  SlotHeld: "Another student is holding that slot for a moment. Try again shortly.",
   SlotTaken: "That slot was just taken. Pick another.",
   UpcomingLimitReached: "You can hold 3 upcoming sessions at most. Cancel one to book another.",
   StudentBusy: "You already have a session at that time.",

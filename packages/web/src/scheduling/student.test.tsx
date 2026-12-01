@@ -1,7 +1,7 @@
 import type { Notification, Session, Slot } from "@challenge/shared";
 import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import { alex, chloe, dana, uuid } from "../testing/fixtures.ts";
 import { renderSignedIn } from "../testing/signed-in.tsx";
 
@@ -9,8 +9,8 @@ const active = {
   "GET /enrollment/students/me": { body: { studentId: alex.id, status: "active" } },
 };
 
-function slot(n: number, startsAt: string): Slot {
-  return { blockId: uuid(n), coachId: dana.id, startsAt, endsAt: startsAt };
+function slot(n: number, startsAt: string, held = false): Slot {
+  return { blockId: uuid(n), coachId: dana.id, startsAt, endsAt: startsAt, held };
 }
 
 function session(n: number, startsAt: string, status: Session["status"] = "booked"): Session {
@@ -193,4 +193,28 @@ test("marking a message read", async () => {
 
   expect(await screen.findByText("read")).toBeTruthy();
   expect(screen.queryByRole("button", { name: "Mark read" })).toBeNull();
+});
+
+test("a held slot is unavailable and the list refreshes every 10 seconds", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  try {
+    let slots = [slot(1, "2099-07-21T14:00:00.000Z", true)];
+    renderSignedIn(alex, {
+      ...active,
+      "GET /users": { body: [alex, dana] },
+      [slotsPath]: () => ({ body: slots }),
+      "GET /sessions": { body: [] },
+    });
+
+    expect(await screen.findByText("Held")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Book" })).toBeNull();
+
+    slots = [slot(1, "2099-07-21T14:00:00.000Z")];
+    await vi.advanceTimersByTimeAsync(10_000);
+
+    expect(await screen.findByRole("button", { name: "Book" })).toBeTruthy();
+    expect(screen.queryByText("Held")).toBeNull();
+  } finally {
+    vi.useRealTimers();
+  }
 });

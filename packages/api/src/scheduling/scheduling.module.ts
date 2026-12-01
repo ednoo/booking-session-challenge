@@ -7,15 +7,25 @@ import { AvailabilityService } from "./availability.service.ts";
 import { BookingController } from "./booking.controller.ts";
 import { BookingService } from "./booking.service.ts";
 import { Clock, SystemClock } from "./clock.ts";
+import { Redis } from "ioredis";
+import { HoldsController } from "./holds.controller.ts";
+import { HoldConfig, HoldsService } from "./holds.service.ts";
+import { createRedis } from "./redis.ts";
 import { StudentSuspendedHandler } from "./student-suspended.handler.ts";
 
 @Module({
   imports: [IdentityModule, EnrollmentModule, OutboxModule],
-  controllers: [AvailabilityController, BookingController],
+  controllers: [AvailabilityController, BookingController, HoldsController],
   providers: [
     { provide: Clock, useClass: SystemClock },
     AvailabilityService,
     BookingService,
+    HoldConfig,
+    HoldsService,
+    {
+      provide: Redis,
+      useFactory: () => createRedis(process.env["REDIS_URL"] ?? "redis://redis:6379/0"),
+    },
     StudentSuspendedHandler,
   ],
 })

@@ -3,8 +3,8 @@
 Take-home: coaches publish availability, students book and cancel sessions, the enrollment team
 suspends and reactivates students, in-app notifications. TypeScript (strict) on API and web.
 
-Status: API (identity, enrollment, scheduling, outbox, notifications) and web app are built. Slot
-holds (Redis) are not; see "Next steps".
+Status: API (identity, enrollment, scheduling, outbox, notifications, slot holds) and web app are
+built.
 
 ## Run, test, check
 
@@ -30,12 +30,12 @@ development database needs the two commands above once, and `db:seed` again to r
 
 All published on `127.0.0.1` only. Ports avoid common clashes (3000, 5432, 6379).
 
-| Service | What                   | Host address          |
-| ------- | ---------------------- | --------------------- |
-| `web`   | Vite + React           | http://127.0.0.1:5174 |
-| `api`   | NestJS (`/health`)     | http://127.0.0.1:3100 |
-| `db`    | Postgres 18            | `127.0.0.1:5433`      |
-| `redis` | Redis 8 (not used yet) | `127.0.0.1:6380`      |
+| Service | What                 | Host address          |
+| ------- | -------------------- | --------------------- |
+| `web`   | Vite + React         | http://127.0.0.1:5174 |
+| `api`   | NestJS (`/health`)   | http://127.0.0.1:3100 |
+| `db`    | Postgres 18          | `127.0.0.1:5433`      |
+| `redis` | Redis 8 (slot holds) | `127.0.0.1:6380`      |
 
 ## Environments
 
@@ -155,6 +155,21 @@ feature, like the API modules. The role of the signed-in user picks the screens.
   blocks) and the coach active check in booking. Each is one more outbox event type plus a handler.
 - Next steps: SMS and email channels, notification preferences, pagination and mark-all-read, relay dead-letter and retry limit, coach view of sessions, a publishing horizon, reuse of the slot after a cancelled
   session when the coach wants to delete the block.
+
+### Slot holds
+
+- A student holds an open slot for 2 minutes (`POST /holds`, `DELETE /holds`); one hold per student,
+  a new hold replaces the old one. Another student's hold gives 409 `SlotHeld` on booking; booking
+  without a hold is allowed. Booking releases the holder's hold. The slot list marks other
+  students' holds as `held`, and the web app shows them as "Held" and refetches every 10 s. The web
+  app has no Hold button yet; holds are API-only.
+- Postgres stays the arbiter: a hold never grants a booking, and confirm always runs the full
+  transaction. Redis only gets in the way, never the other way round.
+- Redis fails open: calls time out after 200 ms; booking and listing skip the hold check, and a
+  hold request answers 503 `HoldsUnavailable`. A Redis restart drops holds (no persistence).
+- A hold request checks only that the block exists; suspension, the 3-session cap and coach status
+  are checked at confirm.
+- Next steps: live updates over SSE, circuit breaker and degraded `/health`.
 
 ## AI tools used
 
