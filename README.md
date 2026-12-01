@@ -3,23 +3,28 @@
 Take-home: coaches publish availability, students book and cancel sessions, the enrollment team
 suspends and reactivates students, in-app notifications. TypeScript (strict) on API and web.
 
-Status: foundation only (workspace, services, quality gates). Business features land slice by
-slice; see `openspec/changes/`.
+Status: API (identity, enrollment, scheduling, outbox, notifications) and web app are built. Slot
+holds (Redis) are not; see "Next steps".
 
 ## Run, test, check
 
 Everything runs in Docker Compose. Node and pnpm are not needed on the host, only Docker.
 
-| What                | Command                                                    |
-| ------------------- | ---------------------------------------------------------- |
-| Start the stack     | `docker compose up -d` (first start installs dependencies) |
-| Run the tests       | `docker compose exec api pnpm test`                        |
-| Run every gate      | `./scripts/check.sh`                                       |
-| Stop the stack      | `docker compose down`                                      |
-| Wipe all local data | `docker compose down -v`                                   |
+| What                | Command                                                                                                                                                |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Start the stack     | `docker compose up -d` (first start installs dependencies)                                                                                             |
+| Prepare demo data   | `docker compose exec api pnpm --filter @challenge/api exec prisma migrate deploy`, then `docker compose exec api pnpm --filter @challenge/api db:seed` |
+| Run the tests       | `docker compose exec api pnpm test`                                                                                                                    |
+| Run every gate      | `./scripts/check.sh`                                                                                                                                   |
+| Stop the stack      | `docker compose down`                                                                                                                                  |
+| Wipe all local data | `docker compose down -v`                                                                                                                               |
 
 `pnpm check` (what `check.sh` runs) is: `tsc --strict` with `noUncheckedIndexedAccess`, ESLint
 (including `no-floating-promises`), Prettier, then the tests.
+
+Open http://127.0.0.1:5174 and pick a user: students book and cancel, coaches publish blocks,
+enrollment (or admin) suspends and reactivates students. Tests migrate their own database; the
+development database needs the two commands above once, and `db:seed` again to reset the demo data.
 
 ## Services and ports
 
@@ -53,6 +58,43 @@ packages/web     Vite + React app
 packages/shared  zod contracts used by both
 openspec/        specs and change proposals (the plan, the decisions, the rejected options)
 ```
+
+## Web app
+
+`packages/web`: React 19, Vite, TanStack Query, Tailwind CSS 4, Testing Library with jsdom.
+
+```
+src/api.ts            every API call; parses each response with the shared zod contract
+src/time.ts           UTC instant to the viewer's zone (Intl), week arithmetic
+src/auth/             picker login, signed-in session context, sign-out on any 401
+src/scheduling/       student (slots, book, sessions, cancel, suspended banner) and coach screens
+src/notifications/    inbox for every role
+src/enrollment/       student list with suspend and reactivate
+```
+
+A feature folder imports only `api.ts`, `time.ts`, `auth/` and the shared contracts, never another
+feature, like the API modules. The role of the signed-in user picks the screens.
+
+- TanStack Query holds server state (one key per resource; a mutation invalidates what it changes;
+  a refused booking refetches the slots). Rejected: effects plus local state per screen (hand-rolled
+  loading and stale state), Redux or Zustand (nothing is global except the signed-in user).
+- No router: the role picks the screens and no URL needs restoring. Cost: no deep links, and the
+  back button leaves the app. Rejected: React Router and a protected route (a dependency and a
+  layer for four screens).
+- Tailwind CSS 4 through `@tailwindcss/vite`, utility classes only, no component library. Visual
+  design is out of scope in the brief.
+- Times are formatted with `Intl.DateTimeFormat` in the zone from `GET /me`, never the browser's.
+  Coaches type a wall time in their own zone; the API converts it.
+- The suspended banner reads `GET /enrollment/students/me`, so it shows before a booking is refused;
+  the API still refuses the booking.
+- Request parsing happens in the controllers (shared zod schemas), the services take typed input.
+- Tests are component tests against an injected fake `fetch` whose answers are parsed with the real
+  contracts. They check states, messages for error codes and refetching; business rules (24 hours,
+  cap, double booking) are tested once, in the API. A manual run in a browser against the real API
+  covered each role (student, coach, enrollment); it found the dev database needed migrating and
+  seeding, now in the run table.
+- Not built, for time: routing and deep links, live updates (polling), pagination, accessibility
+  audit, a coach view of their booked sessions, end-to-end browser tests.
 
 ## Assumptions and decisions so far
 
