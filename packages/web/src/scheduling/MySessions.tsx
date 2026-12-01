@@ -25,7 +25,7 @@ export function MySessions() {
   return (
     <section aria-labelledby="my-sessions" className="mt-6">
       <h2 id="my-sessions" className="text-lg font-semibold">
-        Upcoming sessions
+        My sessions
       </h2>
       {cancel.isError && (
         <p role="alert" className="mt-2 text-red-700">

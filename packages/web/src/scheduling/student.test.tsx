@@ -64,7 +64,7 @@ test("booking moves the slot to my sessions", async () => {
 
   await bookFirstSlot();
 
-  const upcoming = await screen.findByRole("region", { name: "Upcoming sessions" });
+  const upcoming = await screen.findByRole("region", { name: "My sessions" });
   expect(await within(upcoming).findByText(/Tue 21 Jul, 10:00/)).toBeTruthy();
   expect(screen.queryByRole("button", { name: "Book" })).toBeNull();
 });
@@ -279,7 +279,7 @@ test("booking still works when holds are unavailable", async () => {
 
   await bookFirstSlot();
 
-  const upcoming = await screen.findByRole("region", { name: "Upcoming sessions" });
+  const upcoming = await screen.findByRole("region", { name: "My sessions" });
   expect(await within(upcoming).findByText(/Tue 21 Jul, 10:00/)).toBeTruthy();
 });
 
