@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { useState } from "react";
 import { AuthGate } from "./auth/AuthGate.tsx";
 import { useSession } from "./auth/session.tsx";
+import { Students } from "./enrollment/Students.tsx";
 import { Inbox } from "./notifications/Inbox.tsx";
 import { CoachAvailability } from "./scheduling/CoachAvailability.tsx";
 import { StudentHome } from "./scheduling/StudentHome.tsx";
@@ -41,6 +42,7 @@ function Shell() {
       </header>
       {user.role === "student" && <StudentHome />}
       {user.role === "coach" && <CoachAvailability />}
+      {(user.role === "enrollment" || user.role === "admin") && <Students />}
       <Inbox />
     </div>
   );
