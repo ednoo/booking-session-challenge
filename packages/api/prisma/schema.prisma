@@ -46,19 +46,31 @@ model SchedulingBlock {
 }
 
 model SchedulingSession {
-  id          String    @id @default(uuid()) @db.Uuid
-  blockId     String    @map("block_id") @db.Uuid
-  coachId     String    @map("coach_id") @db.Uuid
-  studentId   String    @map("student_id") @db.Uuid
-  startsAt    DateTime  @map("starts_at") @db.Timestamptz(6)
-  endsAt      DateTime  @map("ends_at") @db.Timestamptz(6)
-  status      String
-  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
-  cancelledAt DateTime? @map("cancelled_at") @db.Timestamptz(6)
+  id           String    @id @default(uuid()) @db.Uuid
+  blockId      String    @map("block_id") @db.Uuid
+  coachId      String    @map("coach_id") @db.Uuid
+  studentId    String    @map("student_id") @db.Uuid
+  startsAt     DateTime  @map("starts_at") @db.Timestamptz(6)
+  endsAt       DateTime  @map("ends_at") @db.Timestamptz(6)
+  status       String
+  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  cancelledAt  DateTime? @map("cancelled_at") @db.Timestamptz(6)
+  cancelReason String?   @map("cancel_reason")
 
   block SchedulingBlock @relation(fields: [blockId], references: [id], onDelete: Restrict)
 
   @@index([studentId])
-
   @@map("scheduling_sessions")
+}
+
+// Shared outbox. Written in the caller's transaction, delivered at least once by the relay.
+// The partial index for unprocessed rows is added in the migration.
+model OutboxEvent {
+  id          String    @id @default(uuid()) @db.Uuid
+  type        String
+  payload     Json
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  processedAt DateTime? @map("processed_at") @db.Timestamptz(6)
+
+  @@map("outbox_events")
 }

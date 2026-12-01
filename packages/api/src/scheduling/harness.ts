@@ -3,6 +3,7 @@ import type { INestApplication } from "@nestjs/common";
 import { Test } from "@nestjs/testing";
 import { AppModule } from "../app.module.ts";
 import { authSecret, signToken } from "../identity/token.ts";
+import { OutboxRelay } from "../outbox/outbox.relay.ts";
 import { createPrismaClient } from "../prisma.ts";
 import { Clock } from "./clock.ts";
 
@@ -36,6 +37,7 @@ export interface TestUser {
 
 export interface Harness {
   prisma: ReturnType<typeof createPrismaClient>;
+  relay: OutboxRelay;
   clock: TestClock;
   user(role: Role, timeZone?: string): Promise<TestUser>;
   /** A student with an enrollment row (active unless told otherwise). */
@@ -72,6 +74,7 @@ export async function startHarness(): Promise<Harness> {
 
   const harness: Harness = {
     prisma,
+    relay: app.get(OutboxRelay),
     clock,
     async user(role, timeZone = "America/Toronto") {
       const row = await prisma.identityUser.create({
@@ -118,6 +121,7 @@ export async function startHarness(): Promise<Harness> {
       });
     },
     async reset() {
+      await prisma.outboxEvent.deleteMany();
       await prisma.schedulingSession.deleteMany();
       await prisma.schedulingBlock.deleteMany();
       await prisma.enrollmentStudent.deleteMany();
