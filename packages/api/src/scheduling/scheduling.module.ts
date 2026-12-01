@@ -1,4 +1,5 @@
 import { Module } from "@nestjs/common";
+import { Redis } from "ioredis";
 import { EnrollmentModule } from "../enrollment/enrollment.module.ts";
 import { IdentityModule } from "../identity/identity.module.ts";
 import { OutboxModule } from "../outbox/outbox.module.ts";
@@ -7,7 +8,6 @@ import { AvailabilityService } from "./availability.service.ts";
 import { BookingController } from "./booking.controller.ts";
 import { BookingService } from "./booking.service.ts";
 import { Clock, SystemClock } from "./clock.ts";
-import { Redis } from "ioredis";
 import { HoldsController } from "./holds.controller.ts";
 import { HoldConfig, HoldsService } from "./holds.service.ts";
 import { createRedis } from "./redis.ts";
@@ -24,7 +24,11 @@ import { StudentSuspendedHandler } from "./student-suspended.handler.ts";
     HoldsService,
     {
       provide: Redis,
-      useFactory: () => createRedis(process.env["REDIS_URL"] ?? "redis://redis:6379/0"),
+      useFactory: () => {
+        const url = process.env["REDIS_URL"];
+        if (url === undefined) throw new Error("REDIS_URL is not set");
+        return createRedis(url);
+      },
     },
     StudentSuspendedHandler,
   ],

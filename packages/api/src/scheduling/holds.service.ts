@@ -54,9 +54,12 @@ export class HoldsService implements OnApplicationShutdown {
   ) {}
 
   async hold(studentId: string, blockId: string): Promise<void> {
-    if ((await this.prisma.schedulingBlock.findUnique({ where: { id: blockId } })) === null) {
-      throw new NotFoundException();
-    }
+    const block = await this.prisma.schedulingBlock.findUnique({
+      where: { id: blockId },
+      include: { sessions: { where: { status: "booked" }, take: 1 } },
+    });
+    if (block === null) throw new NotFoundException();
+    if (block.sessions.length > 0) throw fail(409, "SlotTaken");
     let won: unknown;
     try {
       won = await this.redis.eval(

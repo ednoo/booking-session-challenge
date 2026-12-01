@@ -167,9 +167,13 @@ feature, like the API modules. The role of the signed-in user picks the screens.
   transaction. Redis only gets in the way, never the other way round.
 - Redis fails open: calls time out after 200 ms; booking and listing skip the hold check, and a
   hold request answers 503 `HoldsUnavailable`. A Redis restart drops holds (no persistence).
-- A hold request checks only that the block exists; suspension, the 3-session cap and coach status
-  are checked at confirm.
-- Next steps: live updates over SSE, circuit breaker and degraded `/health`.
+- A hold request checks that the block exists and is not already booked (409 `SlotTaken`);
+  suspension, the 3-session cap and coach status are checked at confirm.
+- Booking checks the student's enrollment status before opening its transaction, so one booking
+  never needs two database connections at once. A suspension landing in that gap is cancelled by
+  the `StudentSuspended` handler.
+- Next steps: live updates over SSE, circuit breaker and degraded `/health`; the Lua scripts build
+  a key outside `KEYS`, so Redis Cluster would need hash tags.
 
 ## AI tools used
 

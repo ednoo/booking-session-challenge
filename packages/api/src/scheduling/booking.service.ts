@@ -78,13 +78,16 @@ export class BookingService {
     // Convenience only: the transaction below still decides. A Redis failure skips this check.
     const holder = (await this.holds.holders([blockId])).get(blockId);
     if (holder !== undefined && holder !== student.id) throw fail(409, "SlotHeld");
+    // Outside the transaction on purpose: it uses its own connection, and nesting it would need two
+    // per booking and could exhaust the pool. A suspension landing in between is cancelled by the
+    // StudentSuspended handler.
+    if ((await this.enrollment.statusOf(student.id)) !== "active") {
+      throw fail(403, "StudentNotActive");
+    }
     try {
       const result = await this.prisma.$transaction(async (tx) => {
         // Serialises this student's own bookings (cap, idempotency); other students never wait.
         await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`student:${student.id}`}))`;
-        if ((await this.enrollment.statusOf(student.id)) !== "active") {
-          throw fail(403, "StudentNotActive");
-        }
         const block = await tx.schedulingBlock.findUnique({ where: { id: blockId } });
         if (block === null) throw new NotFoundException();
         const now = this.clock.now();

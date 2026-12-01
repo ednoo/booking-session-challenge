@@ -82,3 +82,15 @@ test("Holder books and the hold is released", async () => {
   await h.prisma.schedulingSession.deleteMany();
   expect((await hold(b, block.id)).status).toBe(201);
 });
+
+test("A booked slot cannot be held, so the booker's retry stays idempotent", async () => {
+  const [a, b] = [await h.student(), await h.student()];
+  const { block } = await openSlot();
+  expect((await book(a, block.id)).status).toBe(201);
+
+  const refused = await hold(b, block.id);
+  const retry = await book(a, block.id);
+
+  expect(refused).toMatchObject({ status: 409, body: { error: "SlotTaken" } });
+  expect(retry.status).toBe(200);
+});
