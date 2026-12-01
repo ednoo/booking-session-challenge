@@ -44,7 +44,7 @@ export class BookingService {
   async slots(viewer: User, coachId: string, week: unknown): Promise<Slot[]> {
     const date = typeof week === "string" && /^\d{4}-\d{2}-\d{2}$/.test(week) ? week : null;
     if (date === null) throw fail(422, "InvalidRequest");
-    const coach = /^[0-9a-f-]{36}$/i.test(coachId) ? await this.users.find(coachId) : null;
+    const coach = await this.users.find(uuidOrNever(coachId));
     if (coach === null || coach.role !== "coach") throw new NotFoundException();
 
     let bounds: { from: Date; to: Date };
@@ -54,11 +54,10 @@ export class BookingService {
       throw fail(422, "InvalidRequest");
     }
     const now = this.clock.now();
-    const from = bounds.from > now ? bounds.from : now;
     const rows = await this.prisma.schedulingBlock.findMany({
       where: {
         coachId,
-        startsAt: { gt: from, lt: bounds.to },
+        startsAt: { gte: bounds.from, lt: bounds.to, gt: now },
         sessions: { none: { status: "booked" } },
       },
       orderBy: { startsAt: "asc" },
@@ -83,12 +82,12 @@ export class BookingService {
         const block = await tx.schedulingBlock.findUnique({ where: { id: blockId } });
         if (block === null) throw new NotFoundException();
         const now = this.clock.now();
-        if (block.startsAt <= now) throw fail(409, "SlotInThePast");
-
         const existing = await tx.schedulingSession.findFirst({
           where: { blockId, studentId: student.id, status: "booked" },
         });
         if (existing !== null) return { session: toSession(existing), created: false };
+
+        if (block.startsAt <= now) throw fail(409, "SlotInThePast");
 
         const upcoming = await tx.schedulingSession.count({
           where: { studentId: student.id, status: "booked", startsAt: { gt: now } },
