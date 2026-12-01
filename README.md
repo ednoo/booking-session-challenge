@@ -75,6 +75,28 @@ openspec/        specs and change proposals (the plan, the decisions, the reject
   Only seeded demo students are enrolled; registration is out of scope.
 - Suspending or reactivating only changes the status row for now. It does not yet cancel sessions or
   free slots; that arrives with the outbox change.
+- Scheduling rules live in Postgres, so concurrent requests cannot slip past them: an exclusion
+  constraint on a coach's blocks (touching is allowed, overlapping is not), a partial unique index
+  (one booked session per block), an exclusion constraint on a student's booked sessions, and a
+  per-student advisory lock for the 3-upcoming cap.
+- Weeks start on Monday, in the viewer's zone. Blocks are entered as wall time plus the coach's
+  zone and stored as UTC. When clocks go back, a time that occurs twice means the earlier one; a
+  time skipped when clocks go forward is refused (422). Time-zone maths uses `Temporal` (built into
+  Node 26), no library.
+- Test expectations use Vancouver and Paris on a July date: Node 26's time-zone data already treats
+  Vancouver as permanent daylight time in winter, so a winter offset would depend on the tzdata
+  release.
+- A student cannot hold two overlapping booked sessions (the brief does not say; back-to-back is
+  fine).
+- A block that has, or had, any session cannot be deleted, so history stays intact. Delete and
+  publish again instead of editing; there is no move endpoint.
+- A suspended student may still cancel (the brief only forbids new bookings). Cancelling a session
+  that is already cancelled succeeds and changes nothing. Another student's session or block reads
+  as 404, not 403, so ids do not leak.
+- Invalid request bodies give 422 `InvalidRequest`. Errors look like `{ statusCode, error: "Code" }`.
+- There is no coach active check yet: nothing can deactivate a coach until the lifecycle change.
+- Next steps: coach view of sessions, a publishing horizon, reuse of the slot after a cancelled
+  session when the coach wants to delete the block.
 
 ## AI tools used
 

@@ -1,5 +1,16 @@
 import type { Session, Slot } from "@challenge/shared";
-import { Body, Controller, Get, Param, Post, Query, Req, Res, UseGuards } from "@nestjs/common";
+import {
+  Body,
+  Controller,
+  Get,
+  HttpCode,
+  Param,
+  Post,
+  Query,
+  Req,
+  Res,
+  UseGuards,
+} from "@nestjs/common";
 import { Roles } from "../identity/roles.decorator.ts";
 import { RolesGuard, type AuthenticatedRequest } from "../identity/roles.guard.ts";
 import { BookingService } from "./booking.service.ts";
@@ -28,6 +39,12 @@ export class BookingController {
     const { session, created } = await this.booking.book(request.user, body);
     response.status(created ? 201 : 200);
     return session;
+  }
+
+  @Post("sessions/:id/cancel")
+  @HttpCode(200)
+  cancel(@Req() request: AuthenticatedRequest, @Param("id") id: string): Promise<Session> {
+    return this.booking.cancel(request.user, id);
   }
 
   @Get("sessions")

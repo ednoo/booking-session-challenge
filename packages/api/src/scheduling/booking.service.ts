@@ -4,6 +4,7 @@ import { EnrollmentPort } from "../enrollment/enrollment.port.ts";
 import { UsersRepository } from "../identity/users.repository.ts";
 import { PrismaClient } from "../prisma.ts";
 import { Clock } from "./clock.ts";
+import { uuidOrNever } from "./availability.service.ts";
 import { fail, parse, pgCode } from "./errors.ts";
 import { weekBounds } from "./time-zone.ts";
 
@@ -112,6 +113,47 @@ export class BookingService {
       if (code === "23P01") throw fail(409, "StudentBusy");
       throw error;
     }
+  }
+
+  /**
+   * The 24 hour rule lives only in this UPDATE predicate (inclusive: exactly 24h passes). With no
+   * row updated, a read tells not-found or not-owner (404), already cancelled (200) and too late (409).
+   */
+  async cancel(student: User, sessionId: string): Promise<Session> {
+    const id = uuidOrNever(sessionId);
+    const now = this.clock.now();
+    const updated = await this.prisma.$queryRaw<
+      {
+        id: string;
+        block_id: string;
+        coach_id: string;
+        student_id: string;
+        starts_at: Date;
+        ends_at: Date;
+        status: string;
+      }[]
+    >`UPDATE scheduling_sessions SET status = 'cancelled', cancelled_at = ${now}
+      WHERE id = ${id}::uuid AND student_id = ${student.id}::uuid AND status = 'booked'
+        AND starts_at - interval '24 hours' >= ${now}
+      RETURNING id, block_id, coach_id, student_id, starts_at, ends_at, status`;
+    const row = updated[0];
+    if (row !== undefined) {
+      return toSession({
+        id: row.id,
+        blockId: row.block_id,
+        coachId: row.coach_id,
+        studentId: row.student_id,
+        startsAt: row.starts_at,
+        endsAt: row.ends_at,
+        status: row.status,
+      });
+    }
+    const current = await this.prisma.schedulingSession.findFirst({
+      where: { id, studentId: student.id },
+    });
+    if (current === null) throw new NotFoundException();
+    if (current.status === "cancelled") return toSession(current);
+    throw fail(409, "CancellationTooLate");
   }
 
   async list(student: User): Promise<Session[]> {
