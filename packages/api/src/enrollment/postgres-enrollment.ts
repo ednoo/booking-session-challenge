@@ -4,12 +4,16 @@ import {
   type StudentEnrollment,
 } from "@challenge/shared";
 import { Inject, Injectable } from "@nestjs/common";
+import { OutboxService } from "../outbox/outbox.service.ts";
 import { PrismaClient } from "../prisma.ts";
 import { EnrollmentPort } from "./enrollment.port.ts";
 
 @Injectable()
 export class PostgresEnrollment extends EnrollmentPort {
-  constructor(@Inject(PrismaClient) private readonly prisma: PrismaClient) {
+  constructor(
+    @Inject(PrismaClient) private readonly prisma: PrismaClient,
+    private readonly outbox: OutboxService,
+  ) {
     super();
   }
 
@@ -32,17 +36,25 @@ export class PostgresEnrollment extends EnrollmentPort {
     return this.setStatus(studentId, "active");
   }
 
-  /** One statement, so concurrent calls cannot interleave and repeating a call is a no-op. */
+  /**
+   * One UPDATE, so concurrent calls cannot interleave. Suspending also records `StudentSuspended`
+   * in the same transaction (repeats record another; the handler is idempotent).
+   */
   private async setStatus(
     studentId: string,
     status: EnrollmentStatus,
   ): Promise<StudentEnrollment | null> {
     if (!isUuid(studentId)) return null;
-    const rows = await this.prisma.$queryRaw<{ student_id: string; status: string }[]>`
-      UPDATE enrollment_students SET status = ${status}, updated_at = now()
-      WHERE student_id = ${studentId}::uuid
-      RETURNING student_id, status`;
-    const row = rows[0];
+    const row = await this.prisma.$transaction(async (tx) => {
+      const rows = await tx.$queryRaw<{ student_id: string; status: string }[]>`
+        UPDATE enrollment_students SET status = ${status}, updated_at = now()
+        WHERE student_id = ${studentId}::uuid
+        RETURNING student_id, status`;
+      if (rows[0] !== undefined && status === "suspended") {
+        await this.outbox.add(tx, "StudentSuspended", { studentId });
+      }
+      return rows[0];
+    });
     return row === undefined
       ? null
       : toEnrollment({ studentId: row.student_id, status: row.status });
