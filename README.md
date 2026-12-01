@@ -73,8 +73,14 @@ openspec/        specs and change proposals (the plan, the decisions, the reject
   everything else reads it through `EnrollmentPort`; lint blocks imports of its other files. A
   student with no row is not enrolled, which reads as `null`, never `active`, so they cannot book.
   Only seeded demo students are enrolled; registration is out of scope.
-- Suspending or reactivating only changes the status row for now. It does not yet cancel sessions or
-  free slots; that arrives with the outbox change.
+- Suspending a student cancels their upcoming booked sessions (reason `student_unavailable`, the
+  24 hour rule does not apply) and the slots reopen. Reactivation does not restore them. Past
+  sessions are untouched, and a suspended student still sees all their sessions.
+- Cross-module reactions go through a Postgres outbox (`outbox_events`) written in the same
+  transaction as the change that caused them. A relay polls every 500 ms and delivers one event per
+  transaction, at least once, so handlers are idempotent. The cancel handler takes the same
+  per-student lock as booking, so a booking racing a suspension ends refused or cancelled. A
+  failing handler blocks later events until it succeeds (no retry limit or dead-letter yet).
 - Scheduling rules live in Postgres, so concurrent requests cannot slip past them: an exclusion
   constraint on a coach's blocks (touching is allowed, overlapping is not), a partial unique index
   (one booked session per block), an exclusion constraint on a student's booked sessions, and a
@@ -94,8 +100,9 @@ openspec/        specs and change proposals (the plan, the decisions, the reject
   that is already cancelled succeeds and changes nothing. Another student's session or block reads
   as 404, not 403, so ids do not leak.
 - Invalid request bodies give 422 `InvalidRequest`. Errors look like `{ statusCode, error: "Code" }`.
-- There is no coach active check yet: nothing can deactivate a coach until the lifecycle change.
-- Next steps: coach view of sessions, a publishing horizon, reuse of the slot after a cancelled
+- Not built, for time: student deactivation, coach deactivation (cancel sessions, remove open
+  blocks) and the coach active check in booking. Each is one more outbox event type plus a handler.
+- Next steps: relay dead-letter and retry limit, coach view of sessions, a publishing horizon, reuse of the slot after a cancelled
   session when the coach wants to delete the block.
 
 ## AI tools used

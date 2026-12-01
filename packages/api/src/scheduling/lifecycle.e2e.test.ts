@@ -137,3 +137,20 @@ test("Redelivery changes nothing", async () => {
   expect(await statusOf(session.id)).toBe("cancelled");
   expect(await events("SessionCancelled")).toHaveLength(1);
 });
+
+test("Booking and suspension at the same moment", async () => {
+  const student = await h.student();
+  const coach = await h.user("coach");
+  const block = await h.block(coach.id, "2026-12-05T15:00:00Z");
+
+  await Promise.all([
+    h.api("POST", "/sessions", student, { blockId: block.id }),
+    suspend(student.id),
+  ]);
+  await h.relay.drain();
+
+  const upcoming = await h.prisma.schedulingSession.count({
+    where: { studentId: student.id, status: "booked" },
+  });
+  expect(upcoming).toBe(0);
+});
