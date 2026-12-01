@@ -3,6 +3,7 @@ import { useState } from "react";
 import { AuthGate } from "./auth/AuthGate.tsx";
 import { useSession } from "./auth/session.tsx";
 import { Inbox } from "./notifications/Inbox.tsx";
+import { CoachAvailability } from "./scheduling/CoachAvailability.tsx";
 import { StudentHome } from "./scheduling/StudentHome.tsx";
 
 interface Props {
@@ -39,6 +40,7 @@ function Shell() {
         </p>
       </header>
       {user.role === "student" && <StudentHome />}
+      {user.role === "coach" && <CoachAvailability />}
       <Inbox />
     </div>
   );
