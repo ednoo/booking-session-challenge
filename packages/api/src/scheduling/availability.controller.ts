@@ -1,4 +1,4 @@
-import type { Block } from "@challenge/shared";
+import { publishBlockRequestSchema, type Block } from "@challenge/shared";
 import {
   Body,
   Controller,
@@ -13,6 +13,7 @@ import {
 import { Roles } from "../identity/roles.decorator.ts";
 import { RolesGuard, type AuthenticatedRequest } from "../identity/roles.guard.ts";
 import { AvailabilityService } from "./availability.service.ts";
+import { parse } from "./errors.ts";
 
 @Controller("blocks")
 @UseGuards(RolesGuard)
@@ -22,7 +23,7 @@ export class AvailabilityController {
 
   @Post()
   publish(@Req() request: AuthenticatedRequest, @Body() body: unknown): Promise<Block> {
-    return this.availability.publish(request.user, body);
+    return this.availability.publish(request.user, parse(publishBlockRequestSchema, body));
   }
 
   @Get()

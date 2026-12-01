@@ -6,10 +6,11 @@ import {
   NotFoundException,
   Param,
   Post,
+  Req,
   UseGuards,
 } from "@nestjs/common";
 import { Roles } from "../identity/roles.decorator.ts";
-import { RolesGuard } from "../identity/roles.guard.ts";
+import { RolesGuard, type AuthenticatedRequest } from "../identity/roles.guard.ts";
 import { EnrollmentPort } from "./enrollment.port.ts";
 
 /** Staff routes. They go through the port, like any other caller, so a remote adapter changes nothing here. */
@@ -22,6 +23,15 @@ export class EnrollmentController {
   @Get()
   list(): Promise<StudentEnrollment[]> {
     return this.enrollment.list();
+  }
+
+  /** A student's own status, so the web app can say booking is unavailable before a booking is refused. */
+  @Get("me")
+  @Roles("student")
+  async own(@Req() request: AuthenticatedRequest): Promise<StudentEnrollment> {
+    const status = await this.enrollment.statusOf(request.user.id);
+    if (status === null) throw new NotFoundException();
+    return { studentId: request.user.id, status };
   }
 
   @Post(":id/suspend")

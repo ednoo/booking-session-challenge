@@ -12,6 +12,7 @@ export {
   publishBlockRequestSchema,
   sessionSchema,
   sessionStatusSchema,
+  slotsQuerySchema,
   slotSchema,
   type Block,
   type PublishBlockRequest,

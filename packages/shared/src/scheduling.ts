@@ -43,4 +43,7 @@ export const sessionSchema = z.object({
 
 export type Session = z.infer<typeof sessionSchema>;
 
+/** Query of the slot list: any date inside the wanted week, in the viewer's zone. */
+export const slotsQuerySchema = z.object({ week: z.iso.date() });
+
 export const bookRequestSchema = z.object({ blockId: z.uuid() });

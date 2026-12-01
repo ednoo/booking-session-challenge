@@ -1,13 +1,8 @@
-import {
-  publishBlockRequestSchema,
-  type Block,
-  type PublishBlockRequest,
-  type User,
-} from "@challenge/shared";
+import { type Block, type PublishBlockRequest, type User } from "@challenge/shared";
 import { Inject, Injectable, NotFoundException } from "@nestjs/common";
 import { PrismaClient } from "../prisma.ts";
 import { Clock } from "./clock.ts";
-import { fail, parse, pgCode } from "./errors.ts";
+import { fail, pgCode } from "./errors.ts";
 import { InvalidLocalTime, localToInstant } from "./time-zone.ts";
 
 interface BlockRow {
@@ -34,8 +29,7 @@ export class AvailabilityService {
     private readonly clock: Clock,
   ) {}
 
-  async publish(coach: User, body: unknown): Promise<Block> {
-    const request: PublishBlockRequest = parse(publishBlockRequestSchema, body);
+  async publish(coach: User, request: PublishBlockRequest): Promise<Block> {
     let startsAt: Date;
     try {
       startsAt = localToInstant(request.localStart, coach.timeZone);

@@ -1,4 +1,4 @@
-import type { Session, Slot } from "@challenge/shared";
+import { bookRequestSchema, slotsQuerySchema, type Session, type Slot } from "@challenge/shared";
 import {
   Body,
   Controller,
@@ -14,6 +14,7 @@ import {
 import { Roles } from "../identity/roles.decorator.ts";
 import { RolesGuard, type AuthenticatedRequest } from "../identity/roles.guard.ts";
 import { BookingService } from "./booking.service.ts";
+import { parse } from "./errors.ts";
 
 @Controller()
 @UseGuards(RolesGuard)
@@ -27,7 +28,8 @@ export class BookingController {
     @Param("coachId") coachId: string,
     @Query("week") week: unknown,
   ): Promise<Slot[]> {
-    return this.booking.slots(request.user, coachId, week);
+    const { week: date } = parse(slotsQuerySchema, { week });
+    return this.booking.slots(request.user, coachId, date);
   }
 
   @Post("sessions")
@@ -36,7 +38,10 @@ export class BookingController {
     @Body() body: unknown,
     @Res({ passthrough: true }) response: { status(code: number): unknown },
   ): Promise<Session> {
-    const { session, created } = await this.booking.book(request.user, body);
+    const { session, created } = await this.booking.book(
+      request.user,
+      parse(bookRequestSchema, body).blockId,
+    );
     response.status(created ? 201 : 200);
     return session;
   }

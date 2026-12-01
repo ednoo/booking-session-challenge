@@ -47,6 +47,22 @@ Own git repo; deliverable is this repo on GitHub. Process files are gitignored.
 `./scripts/check.sh` runs the gate (tsc, ESLint, Prettier, tests) in Docker. Run before every
 commit and before claiming done.
 
+## NestJS conventions (`packages/api`)
+
+SOLID only where Nest gives it for free. No extra layers, no interface per class.
+
+- Controllers are thin: routing, auth guard, input parsing. Business rules live in services.
+- One module per slice (`scheduling`, `notifications`, `identity`, `enrollment`, `outbox`). Cross-module
+  use goes through exported providers, never another module's internals.
+- Constructor injection only. No `new Service()`, no module-level singletons.
+- Depend on an abstraction (abstract class as Nest token, like `EnrollmentPort`) only when a second
+  implementation is real or tests must swap it (clock, channel). Otherwise inject the concrete class.
+- A service with two reasons to change gets split. Name the reason before splitting.
+- DTOs = zod schemas in `packages/shared`, one source of truth for API and web (`z.infer` for types).
+  No `class-validator` classes, no duplicate request types in `api`. Parse untrusted input
+  (`@Body`, `@Query`, `@Param`) with the shared schema; never trust a bare type annotation.
+- DB invariants (double booking, caps) are enforced by the DB, not by service code alone.
+
 ## Environment
 
 - Everything runs in Docker Compose. Commands run via `docker compose exec api <cmd>`. No bare

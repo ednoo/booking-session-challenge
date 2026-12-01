@@ -1,4 +1,4 @@
-import { bookRequestSchema, type Session, type Slot, type User } from "@challenge/shared";
+import { type Session, type Slot, type User } from "@challenge/shared";
 import { Inject, Injectable, NotFoundException } from "@nestjs/common";
 import { EnrollmentPort } from "../enrollment/enrollment.port.ts";
 import { UsersRepository } from "../identity/users.repository.ts";
@@ -6,7 +6,7 @@ import { OutboxService } from "../outbox/outbox.service.ts";
 import { PrismaClient } from "../prisma.ts";
 import { Clock } from "./clock.ts";
 import { uuidOrNever } from "./availability.service.ts";
-import { fail, parse, pgCode } from "./errors.ts";
+import { fail, pgCode } from "./errors.ts";
 import { weekBounds } from "./time-zone.ts";
 
 const UPCOMING_LIMIT = 3;
@@ -43,15 +43,13 @@ export class BookingService {
     private readonly outbox: OutboxService,
   ) {}
 
-  async slots(viewer: User, coachId: string, week: unknown): Promise<Slot[]> {
-    const date = typeof week === "string" && /^\d{4}-\d{2}-\d{2}$/.test(week) ? week : null;
-    if (date === null) throw fail(422, "InvalidRequest");
+  async slots(viewer: User, coachId: string, week: string): Promise<Slot[]> {
     const coach = await this.users.find(uuidOrNever(coachId));
     if (coach === null || coach.role !== "coach") throw new NotFoundException();
 
     let bounds: { from: Date; to: Date };
     try {
-      bounds = weekBounds(date, viewer.timeZone);
+      bounds = weekBounds(week, viewer.timeZone);
     } catch {
       throw fail(422, "InvalidRequest");
     }
@@ -72,8 +70,7 @@ export class BookingService {
     }));
   }
 
-  async book(student: User, body: unknown): Promise<{ session: Session; created: boolean }> {
-    const { blockId } = parse(bookRequestSchema, body);
+  async book(student: User, blockId: string): Promise<{ session: Session; created: boolean }> {
     try {
       return await this.prisma.$transaction(async (tx) => {
         // Serialises this student's own bookings (cap, idempotency); other students never wait.

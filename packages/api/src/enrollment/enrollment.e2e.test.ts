@@ -121,3 +121,26 @@ test("the port reflects a suspension made over HTTP, and the reactivation", asyn
   await reactivate(activeId);
   expect(await port.statusOf(activeId)).toBe("active");
 });
+
+async function ownStatus(status: "active" | "suspended") {
+  const student = await prisma.identityUser.create({
+    data: { name: "A student", role: "student", timeZone: "America/Toronto" },
+  });
+  await prisma.enrollmentStudent.create({ data: { studentId: student.id, status } });
+  const response = await fetch(`${url}/enrollment/students/me`, {
+    headers: { authorization: `Bearer ${signToken(student.id, authSecret(), Date.now())}` },
+  });
+  return { studentId: student.id, status: response.status, body: await response.json() };
+}
+
+test("a suspended student reads their own status", async () => {
+  const { studentId, status, body } = await ownStatus("suspended");
+  expect(status).toBe(200);
+  expect(body).toEqual({ studentId, status: "suspended" });
+});
+
+test("an active student reads their own status", async () => {
+  const { studentId, status, body } = await ownStatus("active");
+  expect(status).toBe(200);
+  expect(body).toEqual({ studentId, status: "active" });
+});
