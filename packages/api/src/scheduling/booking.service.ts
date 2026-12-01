@@ -2,6 +2,7 @@ import { bookRequestSchema, type Session, type Slot, type User } from "@challeng
 import { Inject, Injectable, NotFoundException } from "@nestjs/common";
 import { EnrollmentPort } from "../enrollment/enrollment.port.ts";
 import { UsersRepository } from "../identity/users.repository.ts";
+import { OutboxService } from "../outbox/outbox.service.ts";
 import { PrismaClient } from "../prisma.ts";
 import { Clock } from "./clock.ts";
 import { uuidOrNever } from "./availability.service.ts";
@@ -39,6 +40,7 @@ export class BookingService {
     private readonly clock: Clock,
     private readonly users: UsersRepository,
     private readonly enrollment: EnrollmentPort,
+    private readonly outbox: OutboxService,
   ) {}
 
   async slots(viewer: User, coachId: string, week: unknown): Promise<Slot[]> {
@@ -104,6 +106,12 @@ export class BookingService {
             status: "booked",
           },
         });
+        await this.outbox.add(tx, "SessionBooked", {
+          sessionId: row.id,
+          studentId: row.studentId,
+          coachId: row.coachId,
+          startsAt: row.startsAt.toISOString(),
+        });
         return { session: toSession(row), created: true };
       });
     } catch (error) {
@@ -121,21 +129,33 @@ export class BookingService {
   async cancel(student: User, sessionId: string): Promise<Session> {
     const id = uuidOrNever(sessionId);
     const now = this.clock.now();
-    const updated = await this.prisma.$queryRaw<
-      {
-        id: string;
-        block_id: string;
-        coach_id: string;
-        student_id: string;
-        starts_at: Date;
-        ends_at: Date;
-        status: string;
-      }[]
-    >`UPDATE scheduling_sessions SET status = 'cancelled', cancelled_at = ${now}
-      WHERE id = ${id}::uuid AND student_id = ${student.id}::uuid AND status = 'booked'
-        AND starts_at - interval '24 hours' >= ${now}
-      RETURNING id, block_id, coach_id, student_id, starts_at, ends_at, status`;
-    const row = updated[0];
+    const row = await this.prisma.$transaction(async (tx) => {
+      const updated = await tx.$queryRaw<
+        {
+          id: string;
+          block_id: string;
+          coach_id: string;
+          student_id: string;
+          starts_at: Date;
+          ends_at: Date;
+          status: string;
+        }[]
+      >`UPDATE scheduling_sessions SET status = 'cancelled', cancelled_at = ${now}
+        WHERE id = ${id}::uuid AND student_id = ${student.id}::uuid AND status = 'booked'
+          AND starts_at - interval '24 hours' >= ${now}
+        RETURNING id, block_id, coach_id, student_id, starts_at, ends_at, status`;
+      const changed = updated[0];
+      if (changed !== undefined) {
+        await this.outbox.add(tx, "SessionCancelled", {
+          sessionId: changed.id,
+          studentId: changed.student_id,
+          coachId: changed.coach_id,
+          startsAt: changed.starts_at.toISOString(),
+          reason: "student_cancelled",
+        });
+      }
+      return changed;
+    });
     if (row !== undefined) {
       return toSession({
         id: row.id,
